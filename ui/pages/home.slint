@@ -14,6 +14,7 @@ export component HomePage inherits Rectangle {
     in property <bool> has-api-key;
     in property <string> status-text;
     in-out property <string> new-api-key;
+    in-out property <bool> music-tab;
     callback load-more();
     callback open-video(VideoItem);
     callback category-changed(int);
@@ -29,8 +30,48 @@ export component HomePage inherits Rectangle {
         padding: 16px;
         spacing: 10px;
 
+        HorizontalLayout {
+            spacing: 8px;
+
+            videos-tab := Rectangle {
+                width: 80px;
+                height: 30px;
+                border-radius: 6px;
+                background: !root.music-tab ? Theme.accent : Theme.card;
+                ta-videos := TouchArea {
+                    clicked => { root.music-tab = false; }
+                }
+                Text {
+                    text: "Videos";
+                    color: Theme.text;
+                    font-size: 13px;
+                    font-weight: !root.music-tab ? 700 : 400;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            music-tab-btn := Rectangle {
+                width: 80px;
+                height: 30px;
+                border-radius: 6px;
+                background: root.music-tab ? Theme.accent : Theme.card;
+                ta-music := TouchArea {
+                    clicked => { root.music-tab = true; }
+                }
+                Text {
+                    text: "Music";
+                    color: Theme.text;
+                    font-size: 13px;
+                    font-weight: root.music-tab ? 700 : 400;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+
         LineEdit {
-            placeholder-text: "Search YouTube";
+            placeholder-text: root.music-tab ? "Search music on YouTube" : "Search YouTube";
             height: 40px;
             edited(text) => { root.search-changed(text); }
             accepted(text) => { root.submit-search(text); }
@@ -81,7 +122,7 @@ export component HomePage inherits Rectangle {
                 }
             }
 
-            if root.has-api-key && !results-visible: VerticalLayout {
+            if root.has-api-key && !root.music-tab && !results-visible: VerticalLayout {
                 spacing: 10px;
 
                 HorizontalLayout {
@@ -159,11 +200,11 @@ export component HomePage inherits Rectangle {
                 }
             }
 
-            if root.has-api-key && results-visible: VerticalLayout {
+            if root.has-api-key && (root.music-tab || results-visible): VerticalLayout {
                 spacing: 10px;
 
                 Text {
-                    text: "Results";
+                    text: root.music-tab ? "Music" : "Results";
                     color: Theme.text;
                     font-size: 20px;
                     font-weight: 700;
@@ -189,7 +230,7 @@ export component HomePage inherits Rectangle {
                         y: (parent.height - self.height) / 2;
                     }
                     if root.search-state.error == "" && !root.search-state.loading && root.search-videos.length == 0: Text {
-                        text: "No results";
+                        text: root.music-tab ? "Search for music above." : "No results";
                         color: Theme.text-dim;
                         font-size: 14px;
                         x: (parent.width - self.width) / 2;

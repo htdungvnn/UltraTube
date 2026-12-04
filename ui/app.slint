@@ -29,6 +29,11 @@ export component AppWindow inherits Window {
 
     in property <string> player-title;
     in property <string> player-channel;
+    in property <image> player-thumbnail;
+    in property <bool> player-music;
+    in property <bool> player-has-next;
+    in property <bool> player-has-prev;
+    in property <int> player-repeat;
     in property <string> player-decode-text;
     in property <string> player-stats-text;
     in property <string> player-state-text;
@@ -40,6 +45,7 @@ export component AppWindow inherits Window {
     in property <string> player-duration-text;
 
     in-out property <string> new-api-key;
+    in-out property <bool> music-tab;
 
     callback refresh-home();
     callback load-more-home();
@@ -53,6 +59,9 @@ export component AppWindow inherits Window {
     callback seek(float);
     callback volume-changed(float);
     callback toggle-fullscreen();
+    callback next-track();
+    callback previous-track();
+    callback cycle-repeat();
     callback player-back();
 
     home-view := HomePage {
@@ -68,6 +77,7 @@ export component AppWindow inherits Window {
         has-api-key: root.has-api-key;
         status-text: root.status-text;
         new-api-key <=> root.new-api-key;
+        music-tab <=> root.music-tab;
         load-more => { root.load-more-home(); }
         open-video(video) => { root.open-video(video); }
         category-changed(index) => { root.category-changed(index); }
@@ -80,6 +90,11 @@ export component AppWindow inherits Window {
         visible: root.current-page == Page.player;
         title: root.player-title;
         channel: root.player-channel;
+        thumbnail: root.player-thumbnail;
+        music: root.player-music;
+        has-next: root.player-has-next;
+        has-prev: root.player-has-prev;
+        repeat: root.player-repeat;
         state-text: root.player-state-text;
         decode-text: root.player-decode-text;
         stats-text: root.player-stats-text;
@@ -93,6 +108,9 @@ export component AppWindow inherits Window {
         seek(seconds) => { root.seek(seconds); }
         volume-changed(value) => { root.volume-changed(value); }
         toggle-fullscreen => { root.toggle-fullscreen(); }
+        next-track => { root.next-track(); }
+        previous-track => { root.previous-track(); }
+        cycle-repeat => { root.cycle-repeat(); }
         back => { root.player-back(); }
     }
 

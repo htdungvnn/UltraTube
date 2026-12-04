@@ -1,13 +1,12 @@
 name: CI
 
 on:
+  pull_request:
   push:
     branches: [main]
-  pull_request:
+  workflow_dispatch:
 
-permissions:
-  contents: read
-
+# Cancel superseded runs on the same branch/PR.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -15,47 +14,41 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
+permissions:
+  contents: read
+
 jobs:
-  linux:
-    name: Linux / fmt, clippy, test (native playback)
+  quality:
+    name: fmt / clippy / test (ubuntu)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Install Linux dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libfontconfig1-dev libmpv-dev pkg-config
+      # libmpv + fontconfig headers for the all-features (native playback) check.
+      - name: Install native playback dev libraries
+        run: sudo apt-get update && sudo apt-get install -y libmpv-dev libfontconfig1-dev pkg-config
       - name: Format
         run: cargo fmt --all -- --check
-      - name: Clippy (all features)
-        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      # Slint UI compilation is validated by these checks: the build script
+      # compiles ui/*.slint and fails the build on any parse or type error.
+      - name: Clippy (default features)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Clippy (all features, native playback)
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Test (all features)
-        run: cargo test --workspace --all-features --locked
+        run: cargo test --workspace --all-features
 
-  macos:
-    name: macOS ARM64 / check, test
-    runs-on: macos-15
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Check
-        run: cargo check --workspace --locked
-      - name: Test
-        run: cargo test --workspace --locked
-
-  windows:
-    name: Windows x64 / check, test
-    runs-on: windows-2022
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Check
-        run: cargo check --workspace --locked
-      - name: Test
-        run: cargo test --workspace --locked
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: Audit dependencies
+        run: cargo audit

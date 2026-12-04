@@ -8,10 +8,17 @@ export component PlayerControls inherits Rectangle {
     in property <float> volume;
     in property <string> position-text;
     in property <string> duration-text;
+    in property <bool> music;
+    in property <bool> has-next;
+    in property <bool> has-prev;
+    in property <int> repeat;
     callback play-pause();
     callback seek(float);
     callback volume-changed(float);
     callback toggle-fullscreen();
+    callback next-track();
+    callback previous-track();
+    callback cycle-repeat();
 
     height: 54px;
     background: Theme.surface;
@@ -25,6 +32,23 @@ export component PlayerControls inherits Rectangle {
         Button {
             text: root.playing ? "Pause" : "Play";
             clicked => { root.play-pause(); }
+        }
+        Button {
+            text: "⏮";
+            visible: root.music;
+            enabled: root.has-prev;
+            clicked => { root.previous-track(); }
+        }
+        Button {
+            text: "⏭";
+            visible: root.music;
+            enabled: root.has-next;
+            clicked => { root.next-track(); }
+        }
+        Button {
+            text: root.repeat == 1 ? "Repeat: One" : (root.repeat == 2 ? "Repeat: All" : "Repeat: Off");
+            visible: root.music;
+            clicked => { root.cycle-repeat(); }
         }
         Button {
             text: "-10s";
@@ -56,6 +80,7 @@ export component PlayerControls inherits Rectangle {
         }
         Button {
             text: "Fullscreen";
+            visible: !root.music;
             clicked => { root.toggle-fullscreen(); }
         }
     }

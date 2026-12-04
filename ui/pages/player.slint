@@ -4,6 +4,11 @@ import { PlayerControls } from "../components/player_controls.slint";
 export component PlayerPage inherits Rectangle {
     in property <string> title;
     in property <string> channel;
+    in property <image> thumbnail;
+    in property <bool> music;
+    in property <bool> has-next;
+    in property <bool> has-prev;
+    in property <int> repeat;
     in property <string> state-text;
     in property <string> decode-text;
     in property <string> stats-text;
@@ -17,6 +22,9 @@ export component PlayerPage inherits Rectangle {
     callback seek(float);
     callback volume-changed(float);
     callback toggle-fullscreen();
+    callback next-track();
+    callback previous-track();
+    callback cycle-repeat();
     callback back();
 
     public function focus-player() {
@@ -95,6 +103,16 @@ export component PlayerPage inherits Rectangle {
         Rectangle {
             vertical-stretch: 1;
 
+            // Music Mode: no video surface — show the track art instead.
+            if root.music: Image {
+                source: root.thumbnail;
+                image-fit: contain;
+                height: parent.height - 32px;
+                width: self.height;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+
             if root.state-text != "": Text {
                 text: root.state-text;
                 color: #aaaaaa;
@@ -129,10 +147,17 @@ export component PlayerPage inherits Rectangle {
             volume: root.volume;
             position-text: root.position-text;
             duration-text: root.duration-text;
+            music: root.music;
+            has-next: root.has-next;
+            has-prev: root.has-prev;
+            repeat: root.repeat;
             play-pause => { root.play-pause(); }
             seek(seconds) => { root.seek(seconds); }
             volume-changed(value) => { root.volume-changed(value); }
             toggle-fullscreen => { root.toggle-fullscreen(); }
+            next-track => { root.next-track(); }
+            previous-track => { root.previous-track(); }
+            cycle-repeat => { root.cycle-repeat(); }
         }
     }
 }

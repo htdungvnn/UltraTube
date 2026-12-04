@@ -18,6 +18,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_STDOUT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_STDERR_BYTES: usize = 64 * 1024;
 const FORMAT_SELECTOR: &str = "bv*[vcodec^=avc1][height<=2160]+ba/bv*[vcodec^=h264][height<=2160]+ba/bv*[vcodec^=vp9][height<=2160]+ba/bv*[height<=2160]+ba/bv*+ba/b";
+const FORMAT_SELECTOR_AUDIO: &str = "bestaudio/best";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ProbeState {
@@ -187,43 +188,63 @@ impl SourceResolver for YtDlpResolver {
         cancel: CancelRx,
     ) -> Pin<Box<dyn Future<Output = std::result::Result<ResolvedSource, ResolveError>> + Send + '_>>
     {
-        Box::pin(async move {
-            let MediaSource::YouTubeVideoId(video_id) = source else {
-                return Err(ResolveError::Unsupported(
-                    "yt-dlp resolver handles youtube ids only",
-                ));
-            };
-            let watch_url = Self::watch_url(&video_id)?;
-            if !self.enabled() {
-                return Err(ResolveError::Unavailable(
-                    "YouTube resolution is disabled in Settings".into(),
-                ));
+        Box::pin(self.resolve_inner(source, FORMAT_SELECTOR, cancel))
+    }
+}
+
+impl YtDlpResolver {
+    /// Resolve an audio-only stream (Music Mode). Same non-official resolver,
+    /// same disclosure; only the requested format differs.
+    pub async fn resolve_audio(
+        &self,
+        source: MediaSource,
+        cancel: CancelRx,
+    ) -> std::result::Result<ResolvedSource, ResolveError> {
+        self.resolve_inner(source, FORMAT_SELECTOR_AUDIO, cancel)
+            .await
+    }
+
+    async fn resolve_inner(
+        &self,
+        source: MediaSource,
+        format: &str,
+        cancel: CancelRx,
+    ) -> std::result::Result<ResolvedSource, ResolveError> {
+        let MediaSource::YouTubeVideoId(video_id) = source else {
+            return Err(ResolveError::Unsupported(
+                "yt-dlp resolver handles youtube ids only",
+            ));
+        };
+        let watch_url = Self::watch_url(&video_id)?;
+        if !self.enabled() {
+            return Err(ResolveError::Unavailable(
+                "YouTube resolution is disabled in Settings".into(),
+            ));
+        }
+        self.available().await?;
+        let (stdout, _stderr) = match self
+            .run(
+                &[
+                    "--no-playlist",
+                    "--no-warnings",
+                    "--no-progress",
+                    "-f",
+                    format,
+                    "-J",
+                    &watch_url,
+                ],
+                RESOLVE_TIMEOUT,
+                cancel,
+            )
+            .await
+        {
+            Ok(result) => result,
+            Err(e) => {
+                tracing::info!(resolver = "yt-dlp", video_id, error = %e, "resolve failed");
+                return Err(e);
             }
-            self.available().await?;
-            let (stdout, _stderr) = match self
-                .run(
-                    &[
-                        "--no-playlist",
-                        "--no-warnings",
-                        "--no-progress",
-                        "-f",
-                        FORMAT_SELECTOR,
-                        "-J",
-                        &watch_url,
-                    ],
-                    RESOLVE_TIMEOUT,
-                    cancel,
-                )
-                .await
-            {
-                Ok(result) => result,
-                Err(e) => {
-                    tracing::info!(resolver = "yt-dlp", video_id, error = %e, "resolve failed");
-                    return Err(e);
-                }
-            };
-            parse_info(&stdout)
-        })
+        };
+        parse_info(&stdout)
     }
 }
 
@@ -450,6 +471,12 @@ mod tests {
             FORMAT_SELECTOR.ends_with("bv*+ba/b"),
             "a final catch-all must remain for odd sources"
         );
+    }
+
+    #[test]
+    fn audio_format_selector_is_audio_only() {
+        assert!(FORMAT_SELECTOR_AUDIO.starts_with("bestaudio"));
+        assert!(!FORMAT_SELECTOR_AUDIO.contains("bv*"));
     }
 
     #[test]

@@ -30,6 +30,10 @@ status table in `README.md` and the ADR statuses.
   every use lawful.
 - An opt-out toggle in Settings is *(planned)*; today the resolver is probed
   only when playback of a public YouTube video is requested, never at startup.
+- Music Mode requests audio-only formats (`bestaudio`) from the same
+  non-official resolver and disables video decoding in the player; this is an
+  output-format choice, not a compliance claim — the ToS notes above apply
+  unchanged.
 - The application never claims universal YouTube playback, never claims
   official playback, and never implies affiliation with YouTube.
 - **DRM-protected content is not supported and DRM is never bypassed.**

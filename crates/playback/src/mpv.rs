@@ -190,6 +190,12 @@ impl MpvEngine {
         mpv_result(unsafe { mpv_command(self.ctx, arg_ptrs.as_ptr()) })
     }
 
+    /// Disable/enable video decoding+rendering for the next load (Music Mode
+    /// plays the resolved stream without touching the video track).
+    pub fn set_video_output(&mut self, enabled: bool) -> Result<()> {
+        self.set_property_string("vid", if enabled { "auto" } else { "no" })
+    }
+
     pub fn load(&mut self, source: &ResolvedSource) -> Result<()> {
         if source.video_url.is_empty() {
             return Err(Error::InvalidInput(

@@ -28,6 +28,24 @@ enum ListKind {
     Search,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum PlaybackMode {
+    Video,
+    Music,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+enum RepeatMode {
+    #[default]
+    Off,
+    One,
+    All,
+}
+
+/// The queue is the visible list at open time, bounded to keep memory flat
+/// (spec: minimal in-memory queue).
+const QUEUE_CAP: usize = 200;
+
 thread_local! {
     static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
     static HOME_MODEL: RefCell<Option<Rc<VecModel<VideoItem>>>> = const { RefCell::new(None) };
@@ -53,6 +71,9 @@ fn with_app(f: impl FnOnce(&App)) {
 
 struct PlayerCore {
     resolve_cancel: Option<tokio::sync::oneshot::Sender<()>>,
+    /// Current resolved stream, kept in memory only so Music Mode can restart
+    /// the track on repeat-one without a second resolver round-trip.
+    last_source: Option<ResolvedSource>,
     #[cfg(feature = "native-playback")]
     engine: Option<MpvEngine>,
 }
@@ -61,6 +82,7 @@ impl PlayerCore {
     fn new() -> Self {
         Self {
             resolve_cancel: None,
+            last_source: None,
             #[cfg(feature = "native-playback")]
             engine: None,
         }
@@ -85,6 +107,10 @@ struct App {
     player: RefCell<PlayerCore>,
     current_video: RefCell<Option<Video>>,
     home_source: RefCell<Vec<Video>>,
+    playback_mode: RefCell<PlaybackMode>,
+    queue: RefCell<Vec<Video>>,
+    queue_pos: RefCell<Option<usize>>,
+    repeat: RefCell<RepeatMode>,
 }
 
 fn to_ui_item(v: &Video) -> VideoItem {
@@ -259,6 +285,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         player: RefCell::new(PlayerCore::new()),
         current_video: RefCell::new(None),
         home_source: RefCell::new(Vec::new()),
+        playback_mode: RefCell::new(PlaybackMode::Video),
+        queue: RefCell::new(Vec::new()),
+        queue_pos: RefCell::new(None),
+        repeat: RefCell::new(RepeatMode::Off),
     });
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 
@@ -626,6 +656,8 @@ fn wire_player(app: &Rc<App>) {
             .on_player_back(move || {
                 playback_stop(&app);
                 *app.current_video.borrow_mut() = None;
+                *app.queue.borrow_mut() = Vec::new();
+                *app.queue_pos.borrow_mut() = None;
                 if let Some(ui) = app.ui.upgrade() {
                     let window = ui.window();
                     if window.is_fullscreen() {
@@ -705,6 +737,56 @@ fn wire_player(app: &Rc<App>) {
                 }
             });
     }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_next_track(move || {
+                let len = app.queue.borrow().len();
+                let pos = app.queue_pos.borrow().unwrap_or(0);
+                let repeat = *app.repeat.borrow();
+                let target = if pos + 1 < len {
+                    Some(pos + 1)
+                } else if repeat == RepeatMode::All && len > 0 {
+                    Some(0)
+                } else {
+                    None
+                };
+                if let Some(target) = target {
+                    play_queue_index(&app, target);
+                }
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_previous_track(move || {
+                let pos = app.queue_pos.borrow().unwrap_or(0);
+                if pos > 0 {
+                    play_queue_index(&app, pos - 1);
+                } else {
+                    player_command(&app, PlayerCommand::SeekSeconds(0.0));
+                }
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_cycle_repeat(move || {
+                let next = match *app.repeat.borrow() {
+                    RepeatMode::Off => RepeatMode::One,
+                    RepeatMode::One => RepeatMode::All,
+                    RepeatMode::All => RepeatMode::Off,
+                };
+                *app.repeat.borrow_mut() = next;
+                sync_queue_ui(&app);
+            });
+    }
 }
 
 fn open_video(app: &Rc<App>, item: &VideoItem) {
@@ -713,17 +795,74 @@ fn open_video(app: &Rc<App>, item: &VideoItem) {
     let is_youtube = validate_video_id(&video.id);
     ui.set_player_title(item.title.clone());
     ui.set_player_channel(item.channel.clone());
+    ui.set_player_thumbnail(item.thumbnail.clone());
     ui.set_current_page(Page::Player);
 
-    if is_youtube {
-        playback_start(app, MediaSource::YouTubeVideoId(video.id.clone()));
-    } else {
+    if !is_youtube {
         ui.set_player_state_text("Invalid video id.".into());
+        return;
     }
+    let mode = if ui.get_music_tab() {
+        PlaybackMode::Music
+    } else {
+        PlaybackMode::Video
+    };
+    build_queue(app, item);
+    playback_start(app, MediaSource::YouTubeVideoId(video.id.clone()), mode);
 }
 
-fn playback_start(app: &Rc<App>, source: MediaSource) {
+fn build_queue(app: &Rc<App>, item: &VideoItem) {
+    let collect = |model: &Rc<VecModel<VideoItem>>| {
+        (0..model.row_count())
+            .filter_map(|i| model.row_data(i))
+            .map(|it| video_from_item(&it))
+            .collect::<Vec<Video>>()
+    };
+    let mut queue: Vec<Video> = match existing_model(ListKind::Search) {
+        Some(model) if model.row_count() > 0 => collect(&model),
+        _ => existing_model(ListKind::Home)
+            .map(|model| collect(&model))
+            .unwrap_or_default(),
+    };
+    let mut pos = queue.iter().position(|v| v.id == item.video_id.as_str());
+    if queue.is_empty() {
+        queue.push(video_from_item(item));
+        pos = Some(0);
+    }
+    queue.truncate(QUEUE_CAP);
+    *app.queue.borrow_mut() = queue;
+    *app.queue_pos.borrow_mut() = Some(pos.unwrap_or(0));
+    sync_queue_ui(app);
+}
+
+fn play_queue_index(app: &App, index: usize) {
+    let video = app.queue.borrow().get(index).cloned();
+    let Some(video) = video else { return };
+    *app.queue_pos.borrow_mut() = Some(index);
+    if let Some(ui) = app.ui.upgrade() {
+        ui.set_player_title(video.title.clone().into());
+        ui.set_player_channel(video.channel_title.clone().into());
+        ui.set_player_thumbnail(slint::Image::default());
+    }
+    let mode = *app.playback_mode.borrow();
+    playback_start(app, MediaSource::YouTubeVideoId(video.id), mode);
+    sync_queue_ui(app);
+}
+
+fn sync_queue_ui(app: &App) {
+    let Some(ui) = app.ui.upgrade() else { return };
+    let pos = app.queue_pos.borrow().unwrap_or(0);
+    let len = app.queue.borrow().len();
+    let repeat = *app.repeat.borrow();
+    ui.set_player_repeat(repeat as i32);
+    ui.set_player_has_next(len > 0 && (pos + 1 < len || repeat == RepeatMode::All));
+    ui.set_player_has_prev(len > 0 && pos > 0);
+    ui.set_player_music(*app.playback_mode.borrow() == PlaybackMode::Music);
+}
+
+fn playback_start(app: &App, source: MediaSource, mode: PlaybackMode) {
     playback_stop(app);
+    *app.playback_mode.borrow_mut() = mode;
     let Some(ui) = app.ui.upgrade() else { return };
     ui.set_player_state_text("Resolving…".into());
     ui.set_player_playing(false);
@@ -733,12 +872,16 @@ fn playback_start(app: &Rc<App>, source: MediaSource) {
     ui.set_player_duration_text("".into());
     ui.set_player_decode_text("".into());
     ui.set_player_stats_text("".into());
+    sync_queue_ui(app);
     let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel::<()>();
     app.player.borrow_mut().resolve_cancel = Some(cancel_tx);
     let ytdlp = app.ytdlp.clone();
     let rt = app.rt.clone();
     rt.spawn(async move {
-        let result = ytdlp.resolve(source, cancel_rx).await;
+        let result = match mode {
+            PlaybackMode::Music => ytdlp.resolve_audio(source, cancel_rx).await,
+            PlaybackMode::Video => ytdlp.resolve(source, cancel_rx).await,
+        };
         let _ = slint::invoke_from_event_loop(move || {
             with_app(|app| playback_resolved(app, result));
         });
@@ -750,8 +893,12 @@ fn playback_resolved(app: &App, result: std::result::Result<ResolvedSource, Reso
     match result {
         Ok(source) => {
             ui.set_player_state_text("Buffering…".into());
+            let audio_only = *app.playback_mode.borrow() == PlaybackMode::Music;
+            if audio_only {
+                app.player.borrow_mut().last_source = Some(source.clone());
+            }
             #[cfg(feature = "native-playback")]
-            match ensure_engine(app).and_then(|()| load_source(app, &source)) {
+            match ensure_engine(app).and_then(|()| load_source(app, &source, audio_only)) {
                 Ok(()) => {}
                 Err(e) => {
                     ui.set_player_state_text(format!("Playback failed: {e}").into());
@@ -774,14 +921,15 @@ fn playback_resolved(app: &App, result: std::result::Result<ResolvedSource, Reso
 }
 
 #[cfg(feature = "native-playback")]
-fn load_source(app: &App, source: &ResolvedSource) -> ultratube_core::Result<()> {
+fn load_source(app: &App, source: &ResolvedSource, audio_only: bool) -> ultratube_core::Result<()> {
     let mut player = app.player.borrow_mut();
-    match player.engine.as_mut() {
-        Some(engine) => engine.load(source),
-        None => Err(ultratube_core::Error::Playback(
+    let Some(engine) = player.engine.as_mut() else {
+        return Err(ultratube_core::Error::Playback(
             "player engine unavailable".into(),
-        )),
-    }
+        ));
+    };
+    engine.set_video_output(!audio_only)?;
+    engine.load(source)
 }
 
 #[cfg(feature = "native-playback")]
@@ -838,6 +986,7 @@ fn player_command(app: &App, command: PlayerCommand) {
 
 fn playback_stop(app: &App) {
     app.player.borrow_mut().resolve_cancel.take();
+    app.player.borrow_mut().last_source = None;
     #[cfg(feature = "native-playback")]
     if let Some(mut engine) = app.player.borrow_mut().engine.take() {
         engine.shutdown();
@@ -865,6 +1014,9 @@ fn apply_player_event(app: &App, event: PlayerEvent) {
             };
             ui.set_player_state_text(label.into());
             ui.set_player_playing(playing);
+            if state == PlaybackState::Ended && *app.playback_mode.borrow() == PlaybackMode::Music {
+                handle_music_end(app);
+            }
         }
         PlayerEvent::PositionChanged(position) => {
             ui.set_player_position(position as f32);
@@ -882,6 +1034,33 @@ fn apply_player_event(app: &App, event: PlayerEvent) {
         PlayerEvent::StatsChanged(stats) => {
             ui.set_player_stats_text(stats_label(&stats).into());
         }
+    }
+}
+
+/// Music Mode auto-advance: repeat-one restarts the current stream in place;
+/// otherwise it walks the queue (wrapping when Repeat All is set).
+#[cfg(feature = "native-playback")]
+fn handle_music_end(app: &App) {
+    let repeat = *app.repeat.borrow();
+    if repeat == RepeatMode::One {
+        let source = app.player.borrow().last_source.clone();
+        if let Some(source) = source {
+            let _ = load_source(app, &source, true);
+            player_command(app, PlayerCommand::Play);
+        }
+        return;
+    }
+    let len = app.queue.borrow().len();
+    let pos = app.queue_pos.borrow().unwrap_or(0);
+    let next = if pos + 1 < len {
+        Some(pos + 1)
+    } else if repeat == RepeatMode::All && len > 0 {
+        Some(0)
+    } else {
+        None
+    };
+    if let Some(next) = next {
+        play_queue_index(app, next);
     }
 }
 
