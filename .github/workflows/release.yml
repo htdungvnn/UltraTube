@@ -49,10 +49,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Install dependencies
-        run: brew install mpv pkg-config dylibbundler
+        # libarchive is keg-only: mpv.pc requires it, but its .pc is not in
+        # the default pkg-config search path, so it is added explicitly below.
+        run: brew install mpv pkg-config dylibbundler libarchive
       - name: Build with playback
         env:
-          PKG_CONFIG_PATH: /opt/homebrew/lib/pkgconfig:/opt/homebrew/opt/mpv/lib/pkgconfig
+          PKG_CONFIG_PATH: /opt/homebrew/lib/pkgconfig:/opt/homebrew/opt/mpv/lib/pkgconfig:/opt/homebrew/opt/libarchive/lib/pkgconfig
         run: cargo build --release --locked -p ultratube --features native-playback
       - name: Package DMG
         shell: bash
