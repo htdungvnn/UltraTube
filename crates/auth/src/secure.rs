@@ -9,7 +9,6 @@ use std::sync::Mutex;
 /// Minimal storage contract so the token manager can be unit tested without
 /// touching a real keyring.
 pub trait SecureStore: Send + Sync {
-    // Redacted by VibeFlow for security reasons: the secret value on the line below was replaced before it reached the AI model, so this file does NOT contain the real value. Put the real value back by hand if this file needs it.
     fn save(&self, payload: &str) -> Result<(), String>;
     fn load(&self) -> Result<Option<String>, String>;
     fn delete(&self) -> Result<(), String>;
@@ -40,7 +39,6 @@ impl Default for KeyringStore {
 }
 
 impl SecureStore for KeyringStore {
-    // Redacted by VibeFlow for security reasons: the secret value on the line below was replaced before it reached the AI model, so this file does NOT contain the real value. Put the real value back by hand if this file needs it.
     fn save(&self, payload: &str) -> Result<(), String> {
         let entry = self.entry()?;
         entry
@@ -81,7 +79,6 @@ impl MemoryStore {
 }
 
 impl SecureStore for MemoryStore {
-    // Redacted by VibeFlow for security reasons: the secret value on the line below was replaced before it reached the AI model, so this file does NOT contain the real value. Put the real value back by hand if this file needs it.
     fn save(&self, payload: &str) -> Result<(), String> {
         *self
             .slot

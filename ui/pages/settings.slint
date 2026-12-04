@@ -59,11 +59,11 @@ export component SettingsPage inherits Rectangle {
             }
         }
 
-        Flickable {
+        scroll := Flickable {
             vertical-stretch: 1;
 
             VerticalLayout {
-                width: parent.width;
+                width: root.width - 2 * Theme.space-lg;
                 spacing: Theme.space-md;
 
                 // Google account (optional, login spec) ------------------------
@@ -91,6 +91,7 @@ export component SettingsPage inherits Rectangle {
                             font-size: Theme.fs-secondary;
                             wrap: word-wrap;
                         }
+
                         Text {
                             text: "Google OAuth client ID: " + (root.has-oauth-client-id ? "configured" : "not set");
                             color: Theme.text-muted;

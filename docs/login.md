@@ -642,3 +642,65 @@ No significant guest-mode overhead.
 **Open. Search. Watch. Listen.**
 
 **Sign in only when you need more.**
+
+---
+
+# Implementation Status (auto-notes, December 2026)
+
+The features above are implemented in this repository as follows.
+
+## Where things live
+
+| Spec area | Code |
+|-----------|------|
+| OAuth client (PKCE, loopback redirect, code exchange, revocation) | `crates/auth/src/oauth.rs` |
+| Token manager (in-memory session, auto-refresh, expiry margin 60 s) | `crates/auth/src/tokens.rs` |
+| Secure storage (OS keyring; in-memory fallback) | `crates/auth/src/secure.rs` |
+| Authorized YouTube Data API calls (channel/subscriptions/playlists/playlistItems) | `crates/auth/src/youtube.rs` |
+| Authorized HTTP path on the shared API client (single connection pool) | `crates/discovery/src/client.rs` (`get_json_authorized`) |
+| App wiring (sign-in/out, account menu data, loaders, session restore) | `crates/app/src/main.rs` (account area) |
+| UI (header sign-in/avatar/account menu, Subscriptions, My Playlists pages, Settings client-ID card) | `ui/components/app_header.slint`, `ui/pages/subscriptions.slint`, `ui/pages/playlists.slint`, `ui/pages/settings.slint` |
+
+## Scopes requested
+
+`openid email https://www.googleapis.com/auth/youtube.readonly` - read-only,
+least privilege. No subscribe/unsubscribe, no playlist editing.
+
+## OAuth client ID (user setup)
+
+The app never embeds a client secret. A Google Cloud "Desktop app" OAuth
+client ID must be provided either via `ULTRATUBE_GOOGLE_CLIENT_ID` or in
+Settings (stored locally in the app database). Without it, the Sign in
+button explains what is missing; guest features are unaffected.
+
+## Storage
+
+- macOS: Keychain (`ultratube` / `google_oauth` entry, one JSON document).
+- Windows: Credential Manager.
+- Linux: Secret Service (GNOME Keyring / KWallet via the standard D-Bus API).
+- If no system store is reachable, sign-in still works for the current run
+  (memory-only session) and the status bar says credentials were not kept.
+- Tokens are redacted in `Debug` output and never logged.
+
+## Guest startup
+
+Guest startup performs zero OAuth work: no keyring read happens until sign-in,
+restore or sign-out; no network request is made; no authed UI is initialized.
+A returning signed-in user's session is restored from the local keyring on a
+background task right after launch (local I/O only, non-blocking), then the
+account display name is refreshed with one `channels.list?mine=true` call.
+
+## Known limitations
+
+- Playlists and subscriptions are read-only (spec PART 3.3: no editing).
+- Personalized Home: Explore remains trending + the local (offline) ADR-009
+  ranking; subscription content lives in the Subscriptions page. No
+  recommendation engine and no claim of reproducing YouTube's feed (spec 3.4).
+- Subscription upload feeds load on demand per channel (lazy, paginated,
+  25/page); there is no background polling (spec 5.3).
+- Authorized API calls share the app quota tracker; they bill the OAuth
+  client's Google Cloud project, so the Settings estimate is a conservative
+  view when the API key project differs.
+- The platform keyring may prompt/unlock on first use (desktop keychain UX).
+- `webbrowser` opening depends on a desktop environment being present; on
+  headless systems sign-in cannot complete (no browser, by design no WebView).
