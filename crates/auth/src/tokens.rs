@@ -331,16 +331,19 @@ impl TokenManager {
     }
 
     async fn force_refresh(&self) -> AuthResult<String> {
+        // Drop the tokens lock before touching anything else: `clear` takes
+        // the same (non-reentrant) mutex and would otherwise self-deadlock.
         let refresh_token = {
             let tokens = self.inner.tokens.lock().expect("token lock poisoned");
-            match tokens.as_ref().and_then(|t| t.refresh_token.clone()) {
-                Some(rt) if !rt.is_empty() => rt,
-                // Nothing to refresh with: the session is over.
-                _ => {
-                    self.clear();
-                    return Err(AuthError::SessionExpired);
-                }
-            }
+            tokens
+                .as_ref()
+                .and_then(|t| t.refresh_token.clone())
+                .filter(|rt| !rt.is_empty())
+        };
+        let Some(refresh_token) = refresh_token else {
+            // Nothing to refresh with: the session is over.
+            self.clear();
+            return Err(AuthError::SessionExpired);
         };
         let client_id = self.client_id_or_err()?;
         let resp = oauth::refresh_tokens(&self.inner.http, &client_id, &refresh_token)
@@ -479,6 +482,87 @@ mod tests {
         tm.clear();
         assert!(!tm.is_logged_in());
         assert!(tm.account_name().is_none());
+    }
+
+    /// Regression guard for the CI hang (GOALS.md §6): `force_refresh` once
+    /// called `clear()` while still holding the non-reentrant tokens
+    /// `std::sync::Mutex` guard, deadlocking every `access_token()` caller
+    /// that hit an unrecoverable session. The guard is now dropped first
+    /// (see `force_refresh`); this test fails fast (bounded timeout) instead
+    /// of hanging if that scoping ever regresses, and pins the contract that
+    /// concurrent callers all see `SessionExpired` exactly once the session
+    /// is cleared.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_access_token_with_unrecoverable_session_never_deadlocks() {
+        use std::time::Duration;
+
+        let tm = manager(Arc::new(MemoryStore::new()));
+        let mut expired = tokens(unix_now() - 10);
+        expired.refresh_token = None;
+        *tm.inner.tokens.lock().unwrap() = Some(expired);
+
+        // Several API calls racing on the same expired session: they queue
+        // on the refresh lock, the first clears the session, the rest must
+        // observe it without deadlocking on the tokens mutex.
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            let tm = tm.clone();
+            handles.push(tokio::spawn(async move { tm.access_token().await }));
+        }
+
+        let results = tokio::time::timeout(Duration::from_secs(10), async {
+            let mut out = Vec::new();
+            for h in handles {
+                out.push(h.await.expect("task not panicked"));
+            }
+            out
+        })
+        .await
+        .expect("access_token must not deadlock; regression of force_refresh/clear lock scoping");
+
+        assert_eq!(results.len(), 8);
+        for err in results {
+            assert!(matches!(err, Err(ultratube_core::Error::SessionExpired)));
+        }
+        assert!(
+            !tm.is_logged_in(),
+            "session cleared after unrecoverable expiry"
+        );
+    }
+
+    /// Sign-out while a refresh is in flight must not deadlock: `clear`
+    /// takes the tokens mutex only for the swap, never while the caller of
+    /// `force_refresh` still holds it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn clear_during_refresh_wait_completes() {
+        use std::time::Duration;
+
+        let tm = manager(Arc::new(MemoryStore::new()));
+        *tm.inner.tokens.lock().unwrap() = Some(tokens(unix_now() - 10));
+        // No client_id: the refresh path fails fast before any network.
+        let tm_call = tm.clone();
+        let call = tokio::spawn(async move { tm_call.access_token().await });
+        let tm_clear = tm.clone();
+        let wipe = tokio::spawn(async move {
+            tm_clear.clear();
+        });
+
+        let (res, _) =
+            tokio::time::timeout(Duration::from_secs(10), async { (call.await, wipe.await) })
+                .await
+                .expect("clear + access_token must not deadlock");
+        // Either the call already failed as SessionExpired or with the
+        // not-configured auth error; both end without a hung runtime.
+        let err = res
+            .expect("task not panicked")
+            .expect_err("expired session");
+        assert!(
+            matches!(
+                err,
+                ultratube_core::Error::SessionExpired | ultratube_core::Error::Auth(_)
+            ),
+            "unexpected error: {err}"
+        );
     }
 
     #[tokio::test]
