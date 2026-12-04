@@ -44,7 +44,7 @@ pub struct Pkce {
 /// secure state values"). Uses the OS entropy source.
 fn random_bytes(len: usize) -> AuthResult<Vec<u8>> {
     let mut buf = vec![0u8; len];
-    getrandom::getrandom(&mut buf).map_err(|e| AuthError::Internal(format!("entropy: {e}")))?;
+    getrandom::fill(&mut buf).map_err(|e| AuthError::Internal(format!("entropy: {e}")))?;
     Ok(buf)
 }
 

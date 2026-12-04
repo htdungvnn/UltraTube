@@ -271,13 +271,17 @@ fn sync_grid_rows(app: &App) {
 }
 
 /// Apply a downloaded thumbnail either to a flat list row (history,
-/// favorites) or by rebuilding the affected grid row (home, search).
-fn install_thumbnail(target: ThumbTarget, flat_idx: usize, image: slint::Image) {
+/// favorites) or by rebuilding the affected grid row (home, search). The
+/// `expected_id` guard drops results that land after the list was replaced
+/// or re-ordered: without it a stale download would paint the previous
+/// video's thumbnail onto whatever row now holds that index.
+fn install_thumbnail(target: ThumbTarget, flat_idx: usize, expected_id: &str, image: slint::Image) {
     if !matches!(target, ThumbTarget::Videos(_)) {
         match target {
             ThumbTarget::Channels => SUBSCRIPTIONS_MODEL.with(|slot| {
                 if let Some(model) = slot.borrow().as_ref()
                     && let Some(mut item) = model.row_data(flat_idx)
+                    && item.channel_id.as_str() == expected_id
                 {
                     item.thumbnail = image;
                     model.set_row_data(flat_idx, item);
@@ -286,6 +290,7 @@ fn install_thumbnail(target: ThumbTarget, flat_idx: usize, image: slint::Image) 
             ThumbTarget::Playlists => PLAYLISTS_MODEL.with(|slot| {
                 if let Some(model) = slot.borrow().as_ref()
                     && let Some(mut item) = model.row_data(flat_idx)
+                    && item.playlist_id.as_str() == expected_id
                 {
                     item.thumbnail = image;
                     model.set_row_data(flat_idx, item);
@@ -324,8 +329,10 @@ fn install_thumbnail(target: ThumbTarget, flat_idx: usize, image: slint::Image) 
                 let mut items: Vec<VideoItem> =
                     (start..end).filter_map(|i| flat.row_data(i)).collect();
                 let offset = flat_idx - start;
-                if offset < items.len() {
+                if offset < items.len() && items[offset].video_id.as_str() == expected_id {
                     items[offset].thumbnail = image;
+                } else {
+                    return;
                 }
                 rows.set_row_data(
                     row_idx,
@@ -340,6 +347,7 @@ fn install_thumbnail(target: ThumbTarget, flat_idx: usize, image: slint::Image) 
     model_slot(kind).with(|slot| {
         if let Some(model) = slot.borrow().as_ref()
             && let Some(mut item) = model.row_data(flat_idx)
+            && item.video_id.as_str() == expected_id
         {
             item.thumbnail = image;
             model.set_row_data(flat_idx, item);
@@ -351,15 +359,18 @@ fn set_status(ui: &AppWindow, text: &str) {
     ui.set_status_text(text.into());
 }
 
-fn thumbnail_urls(videos: &[Video]) -> Vec<(usize, String)> {
+/// (flat index, owner id, thumbnail url) per video: the id travels with the
+/// download so a result that lands after the list was replaced can be
+/// recognized as stale and dropped instead of painting the wrong row.
+fn thumbnail_urls(videos: &[Video]) -> Vec<(usize, String, String)> {
     videos
         .iter()
         .enumerate()
-        .filter_map(|(idx, v)| v.thumbnail_url.clone().map(|url| (idx, url)))
+        .filter_map(|(idx, v)| v.thumbnail_url.clone().map(|url| (idx, v.id.clone(), url)))
         .collect()
 }
 
-fn queue_thumbnails(app: &App, target: ThumbTarget, urls: Vec<(usize, String)>) {
+fn queue_thumbnails(app: &App, target: ThumbTarget, urls: Vec<(usize, String, String)>) {
     if urls.is_empty() {
         return;
     }
@@ -377,7 +388,7 @@ fn queue_thumbnails(app: &App, target: ThumbTarget, urls: Vec<(usize, String)>) 
         return;
     }
     let sem = Arc::new(tokio::sync::Semaphore::new(mode.thumbnail_concurrency()));
-    for (idx, url) in urls {
+    for (idx, id, url) in urls {
         let sem = sem.clone();
         let client = app.client.clone();
         let cache = app.cache.clone();
@@ -404,7 +415,7 @@ fn queue_thumbnails(app: &App, target: ThumbTarget, urls: Vec<(usize, String)>) 
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(path) = path else { return };
                 match slint::Image::load_from_path(&path) {
-                    Ok(image) => install_thumbnail(target, idx, image),
+                    Ok(image) => install_thumbnail(target, idx, &id, image),
                     Err(e) => tracing::debug!(error = %e, "thumbnail decode failed"),
                 }
             });
@@ -945,7 +956,7 @@ fn apply_personalized_order(app: &App) {
                         item
                     })
                     .collect();
-                let thumb_urls: Vec<(usize, String)> = items
+                let thumb_urls: Vec<(usize, String, String)> = items
                     .iter()
                     .enumerate()
                     .filter(|(_, item)| item.thumbnail.size().width == 0)
@@ -954,7 +965,7 @@ fn apply_personalized_order(app: &App) {
                         if url.is_empty() {
                             None
                         } else {
-                            Some((idx, url))
+                            Some((idx, item.video_id.to_string(), url))
                         }
                     })
                     .collect();
@@ -1106,7 +1117,7 @@ fn finish_search(
             let urls = if offset > 0 {
                 thumb_urls
                     .into_iter()
-                    .map(|(i, u)| (i + offset, u))
+                    .map(|(i, id, u)| (i + offset, id, u))
                     .collect()
             } else {
                 thumb_urls
@@ -1738,10 +1749,15 @@ fn load_history(app: &Rc<App>) {
                 let Some(ui) = app.ui.upgrade() else { return };
                 match entries {
                     Ok(Ok(list)) => {
-                        let thumb_urls: Vec<(usize, String)> = list
+                        let thumb_urls: Vec<(usize, String, String)> = list
                             .iter()
                             .enumerate()
-                            .filter_map(|(idx, e)| e.video.thumbnail_url.clone().map(|u| (idx, u)))
+                            .filter_map(|(idx, e)| {
+                                e.video
+                                    .thumbnail_url
+                                    .clone()
+                                    .map(|u| (idx, e.video.id.clone(), u))
+                            })
                             .collect();
                         let items: Vec<VideoItem> = list.iter().map(history_to_ui_item).collect();
                         let model = set_model(ListKind::History, items);
@@ -2617,11 +2633,15 @@ fn finish_subscriptions(
     match result {
         Ok(page) => {
             *app.subs_token.borrow_mut() = page.next_page_token.clone();
-            let thumb_urls: Vec<(usize, String)> = page
+            let thumb_urls: Vec<(usize, String, String)> = page
                 .items
                 .iter()
                 .enumerate()
-                .filter_map(|(idx, s)| s.thumbnail_url.clone().map(|u| (idx, u)))
+                .filter_map(|(idx, s)| {
+                    s.thumbnail_url
+                        .clone()
+                        .map(|u| (idx, s.channel_id.clone(), u))
+                })
                 .collect();
             let items: Vec<ChannelItem> = page
                 .items
@@ -2783,11 +2803,11 @@ fn finish_playlists(
     match result {
         Ok(page) => {
             *app.playlists_token.borrow_mut() = page.next_page_token.clone();
-            let thumb_urls: Vec<(usize, String)> = page
+            let thumb_urls: Vec<(usize, String, String)> = page
                 .items
                 .iter()
                 .enumerate()
-                .filter_map(|(idx, p)| p.thumbnail_url.clone().map(|u| (idx, u)))
+                .filter_map(|(idx, p)| p.thumbnail_url.clone().map(|u| (idx, p.id.clone(), u)))
                 .collect();
             let items: Vec<PlaylistItem> = page
                 .items
