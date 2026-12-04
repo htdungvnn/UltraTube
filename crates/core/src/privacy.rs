@@ -209,7 +209,10 @@ mod tests {
     #[test]
     fn non_http_and_unparseable_urls_are_allowed() {
         let filter = PrivacyFilter::new();
-        assert_eq!(filter.classify("ftp://ads.youtube.com/x"), Classification::Allowed);
+        assert_eq!(
+            filter.classify("ftp://ads.youtube.com/x"),
+            Classification::Allowed
+        );
         assert_eq!(filter.classify("https:///path"), Classification::Allowed);
         assert_eq!(filter.classify("not a url"), Classification::Allowed);
     }

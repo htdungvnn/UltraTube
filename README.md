@@ -11,6 +11,7 @@ Ultra-lightweight, open-source YouTube **discovery** and native **media playback
 | Search / Explore (YouTube Data API v3, quota-aware) | **implemented** |
 | Local files & https direct-URL playback (libmpv) | **implemented** (`native-playback` feature) |
 | Music Mode (audio-only path, in-memory queue, prev/next/repeat) | **implemented** (mini player + shuffle pending) |
+| Privacy filter (tracker-domain blocking on own requests) | **implemented**, on by default (`ULTRATUBE_PRIVACY_FILTER=off`); no YouTube ad blocking — see `docs/compliance.md` |
 | Optional yt-dlp resolver for public YouTube videos | **implemented** (non-official; used whenever a public YouTube video is played — no in-app toggle yet) |
 | Bounded thumbnail cache + debounced, cancellable requests | **implemented** |
 | Settings persistence (SQLite) | **implemented** |
@@ -63,6 +64,7 @@ One lazily-created libmpv instance, event-driven UI updates, bounded caches/thre
 | `docs/competitive_design_v1.0.md` | Extension — performance targets, 4K path, performance modes, diagnostics, public benchmarks. |
 | `docs/personalization_v1.0.md` | Extension — accountless experience, local recommendation engine, SponsorBlock, privacy controls. |
 | `docs/music.md` | Extension — Music Mode design (P1 scope implemented; mini player + shuffle pending). |
+| `docs/ad-block.md` | Extension — native privacy-filter design (P1 implemented; no ad-blocking claims). |
 | `docs/architecture-decisions.md` | ADRs — decisions, rationale, consequences, implementation status. |
 | `docs/compliance.md` | YouTube/API/codec licensing boundaries; what we do and refuse to do. |
 | `docs/benchmarks.md` | Measurement rules + results (empty until measured on target hardware). |

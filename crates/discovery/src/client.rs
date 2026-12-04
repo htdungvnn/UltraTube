@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use ultratube_core::{Error, Result};
+use ultratube_core::{Error, PrivacyFilter, Result};
 
 pub const API_BASE: &str = "https://www.googleapis.com/youtube/v3";
 
@@ -70,6 +70,7 @@ struct ClientInner {
     http: reqwest::Client,
     api_key: std::sync::RwLock<Option<String>>,
     quota: QuotaTracker,
+    privacy: PrivacyFilter,
 }
 
 #[derive(Clone)]
@@ -78,7 +79,12 @@ pub struct Client {
 }
 
 impl Client {
-    pub fn new(api_key: Option<String>, timeout: Duration, quota_limit: u64) -> Result<Self> {
+    pub fn new(
+        api_key: Option<String>,
+        timeout: Duration,
+        quota_limit: u64,
+        privacy: PrivacyFilter,
+    ) -> Result<Self> {
         let http = reqwest::Client::builder()
             .timeout(timeout)
             .pool_idle_timeout(Duration::from_secs(90))
@@ -90,6 +96,7 @@ impl Client {
                 http,
                 api_key: std::sync::RwLock::new(api_key),
                 quota: QuotaTracker::new(quota_limit),
+                privacy,
             }),
         })
     }
@@ -119,9 +126,19 @@ impl Client {
         &self.inner.quota
     }
 
+    pub fn privacy(&self) -> &PrivacyFilter {
+        &self.inner.privacy
+    }
+
     pub async fn download_bytes(&self, url: &str) -> Result<Vec<u8>> {
         if !url.starts_with("https://") {
             return Err(Error::InvalidInput("only https urls are allowed".into()));
+        }
+        if self.inner.privacy.classify(url) == ultratube_core::privacy::Classification::Blocked {
+            // Never echo the URL into the error (log-scrubbing rule).
+            return Err(Error::InvalidInput(
+                "request blocked by the privacy filter".into(),
+            ));
         }
         let bytes = self
             .inner

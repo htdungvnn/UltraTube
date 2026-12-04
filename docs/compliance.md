@@ -34,6 +34,11 @@ status table in `README.md` and the ADR statuses.
   non-official resolver and disables video decoding in the player; this is an
   output-format choice, not a compliance claim — the ToS notes above apply
   unchanged.
+- Privacy filter (`crates/core/src/privacy.rs`): blocks a fixed list of
+  verified tracker/ad hosts for requests UltraTube itself issues (default on,
+  `ULTRATUBE_PRIVACY_FILTER=off` to disable). It does **not** block, skip, or
+  manipulate YouTube advertisements — in-stream ads are part of the media
+  stream and are left untouched; no ad-free guarantee is made (see below).
 - The application never claims universal YouTube playback, never claims
   official playback, and never implies affiliation with YouTube.
 - **DRM-protected content is not supported and DRM is never bypassed.**

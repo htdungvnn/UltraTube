@@ -6,6 +6,7 @@ use std::sync::Arc;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use ultratube_core::config::Config;
 use ultratube_core::models::{Category, Video, format_duration, validate_video_id};
+use ultratube_core::privacy::PrivacyFilter;
 use ultratube_discovery::client::Client;
 use ultratube_discovery::{ExploreParams, SearchParams, explore, search};
 use ultratube_playback::engine::PlayerCommand;
@@ -259,7 +260,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let stored_key = db.settings_get("api_key")?;
     let region = config.region_code.clone();
     let api_key = config.api_key.clone().or(stored_key);
-    let client = Client::new(api_key, config.http_timeout, config.quota_limit)?;
+    let privacy = PrivacyFilter::new();
+    privacy.set_enabled(config.privacy_filter);
+    let client = Client::new(api_key, config.http_timeout, config.quota_limit, privacy)?;
     let ytdlp = Arc::new(YtDlpResolver::new());
 
     let ui = AppWindow::new()?;

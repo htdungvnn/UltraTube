@@ -12,6 +12,7 @@ pub struct Config {
     pub thumbnail_cache_bytes: u64,
     pub thumbnail_concurrency: usize,
     pub quota_limit: u64,
+    pub privacy_filter: bool,
 }
 
 impl Default for Config {
@@ -26,6 +27,7 @@ impl Default for Config {
             thumbnail_cache_bytes: 256 * 1024 * 1024,
             thumbnail_concurrency: 4,
             quota_limit: 10_000,
+            privacy_filter: true,
         }
     }
 }
@@ -57,6 +59,12 @@ impl Config {
                 cfg.api_key = Some(key);
             }
         }
+        if let Ok(flag) = std::env::var("ULTRATUBE_PRIVACY_FILTER") {
+            let flag = flag.trim().to_ascii_lowercase();
+            if matches!(flag.as_str(), "0" | "off" | "false" | "no") {
+                cfg.privacy_filter = false;
+            }
+        }
         cfg
     }
 
@@ -79,5 +87,6 @@ mod tests {
         assert!(cfg.thumbnail_concurrency > 0);
         assert!(cfg.quota_limit > 0);
         assert!(cfg.api_key.is_none());
+        assert!(cfg.privacy_filter);
     }
 }

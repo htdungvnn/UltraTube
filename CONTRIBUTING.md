@@ -41,6 +41,7 @@ measurements. The following is the status of each platform-specific piece:
 | libmpv FFI wrapper (feature `native-playback`) | compiles + links against libmpv-dev; playback not displayed headless | verify on target | verify on target |
 | Native video surface (`wid` embedding) | n/a (headless) | Phase 0 validation pending | Phase 0 validation pending |
 | Music Mode (audio-only resolve, queue, repeat) | implemented; playback unverified headless | verify on target | verify on target |
+| Privacy filter (tracker-domain list, in HTTP client) | implemented + unit-tested (allow-by-default) | same | same |
 | History / favorites, personalization, SponsorBlock, performance modes | not implemented (spec'd in `docs/`) | — | — |
 
 If you cannot test a platform, keep CI configured for it, document the
