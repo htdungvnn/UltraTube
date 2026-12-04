@@ -59,6 +59,7 @@ const QUEUE_CAP: usize = 200;
 /// progress bar/text at frame rate forces the Slint surface to redraw that
 /// often for no visible benefit, so position events reach the UI at most
 /// this often (GOALS.md UI: avoid excessive redraws).
+#[cfg(feature = "native-playback")]
 const POSITION_UI_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// Where an async-loaded thumbnail lands: a video list or one of the
@@ -172,6 +173,7 @@ struct App {
     channel_token: RefCell<Option<String>>,
     playlist_token: RefCell<Option<String>>,
     /// Last time the player progress UI was repainted (see [`POSITION_UI_INTERVAL`]).
+    #[cfg(feature = "native-playback")]
     last_position_paint: std::cell::Cell<std::time::Instant>,
 }
 
@@ -522,6 +524,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         playlists_token: RefCell::new(None),
         channel_token: RefCell::new(None),
         playlist_token: RefCell::new(None),
+        #[cfg(feature = "native-playback")]
         last_position_paint: std::cell::Cell::new(std::time::Instant::now()),
     });
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));

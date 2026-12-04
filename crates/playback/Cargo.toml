@@ -7,11 +7,11 @@ license.workspace = true
 
 [features]
 default = []
-native-playback = []
+native-playback = ["dep:ultratube-resolver"]
 
 [dependencies]
 ultratube-core = { workspace = true }
-ultratube-resolver = { workspace = true }
+ultratube-resolver = { workspace = true, optional = true }
 tracing = { workspace = true }
 
 [build-dependencies]
