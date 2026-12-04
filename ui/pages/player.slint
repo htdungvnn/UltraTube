@@ -1,11 +1,16 @@
+import { Button } from "std-widgets.slint";
 import { Theme } from "../common.slint";
+import { IconButton, IconKind } from "../icons.slint";
 import { PlayerControls } from "../components/player_controls.slint";
 
+// Player (spec section 8 video, section 10 music): distraction-free surface,
+// minimal controls, keyboard shortcuts, human-readable playback error.
 export component PlayerPage inherits Rectangle {
     in property <string> title;
     in property <string> channel;
     in property <image> thumbnail;
     in property <bool> music;
+    in property <bool> favorite;
     in property <bool> has-next;
     in property <bool> has-prev;
     in property <int> repeat;
@@ -18,6 +23,11 @@ export component PlayerPage inherits Rectangle {
     in property <float> volume;
     in property <string> position-text;
     in property <string> duration-text;
+    in property <bool> fullscreen;
+    in property <bool> error;
+    in property <bool> controls-hidden;
+    in property <bool> diagnostics;
+    callback toggle-favorite();
     callback play-pause();
     callback seek(float);
     callback volume-changed(float);
@@ -26,19 +36,23 @@ export component PlayerPage inherits Rectangle {
     callback previous-track();
     callback cycle-repeat();
     callback back();
+    callback player-activity();
 
     public function focus-player() {
         keys.focus();
     }
 
-    background: #000000;
+    background: Theme.bg;
 
     keys := FocusScope {
         width: 100%;
         height: 100%;
-        init => { self.focus(); }
+        init => {
+            self.focus();
+        }
 
         key-pressed(e) => {
+            root.player-activity();
             if (e.text == Key.Space) {
                 root.play-pause();
                 accept
@@ -48,8 +62,21 @@ export component PlayerPage inherits Rectangle {
             } else if (e.text == Key.LeftArrow) {
                 root.seek(root.position - 10.0 < 0.0 ? 0.0 : root.position - 10.0);
                 accept
+            } else if (e.text == Key.UpArrow) {
+                root.volume-changed(min(root.volume + 0.1, 1.0));
+                accept
+            } else if (e.text == Key.DownArrow) {
+                root.volume-changed(max(root.volume - 0.1, 0.0));
+                accept
+            } else if (e.text == "f" || e.text == "F") {
+                root.toggle-fullscreen();
+                accept
             } else if (e.text == Key.Escape) {
-                root.back();
+                if (root.fullscreen) {
+                    root.toggle-fullscreen();
+                } else {
+                    root.back();
+                }
                 accept
             } else {
                 reject
@@ -57,107 +84,331 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
-    VerticalLayout {
-        HorizontalLayout {
-            padding: 8px;
-            padding-left: 12px;
-            padding-right: 12px;
-            spacing: 10px;
+    if !root.music: VerticalLayout {
+        // Top bar: back + brand (spec layout).
+        Rectangle {
+            height: 48px;
 
-            Rectangle {
-                width: 28px;
-                back-area := TouchArea {
-                    clicked => { root.back(); }
+            HorizontalLayout {
+                padding-left: Theme.space-sm;
+                padding-right: Theme.space-lg;
+                spacing: Theme.space-sm;
+
+                IconButton {
+                    icon: IconKind.back;
+                    icon-color: Theme.text;
+                    clicked => {
+                        root.back();
+                    }
                 }
                 Text {
-                    text: "←";
+                    text: "UltraTube";
                     color: Theme.text;
-                    font-size: 16px;
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                }
-            }
-
-            VerticalLayout {
-                spacing: 1px;
-                alignment: center;
-
-                Text {
-                    text: root.title == "" ? "UltraTube player" : root.title;
-                    color: Theme.text;
-                    font-size: 14px;
+                    font-size: Theme.fs-body;
                     font-weight: 600;
-                    overflow: elide;
+                    vertical-alignment: center;
                 }
-                Text {
-                    text: root.channel + (root.state-text == "" ? "" : "  ·  " + root.state-text);
-                    color: Theme.text-dim;
-                    font-size: 11px;
-                    overflow: elide;
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                IconButton {
+                    icon: root.favorite ? IconKind.star-filled : IconKind.star;
+                    icon-color: root.favorite ? Theme.warning : Theme.text-secondary;
+                    clicked => {
+                        root.toggle-favorite();
+                    }
                 }
             }
-
-            Rectangle { horizontal-stretch: 1; }
         }
 
+        // Video surface.
         Rectangle {
             vertical-stretch: 1;
+            background: #000000;
+            clip: true;
 
-            // Music Mode: no video surface — show the track art instead.
-            if root.music: Image {
-                source: root.thumbnail;
-                image-fit: contain;
-                height: parent.height - 32px;
-                width: self.height;
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
+            surface := TouchArea {
+                clicked => {
+                    root.player-activity();
+                    root.play-pause();
+                }
+                changed has-hover => {
+                    if (self.has-hover) {
+                        root.player-activity();
+                    }
+                }
             }
 
-            if root.state-text != "": Text {
+            if root.error: Rectangle {
+                background: rgba(16, 24, 32, 0.92);
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: Theme.space-md;
+                    padding: Theme.space-xl;
+
+                    Text {
+                        text: "Unable to play this video.";
+                        color: Theme.text;
+                        font-size: Theme.fs-body;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: "The stream could not be loaded. Details are shown on the Home status bar.";
+                        color: Theme.text-secondary;
+                        font-size: Theme.fs-secondary;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+
+                        Button {
+                            text: "Back to Home";
+                            clicked => {
+                                root.back();
+                            }
+                        }
+                    }
+                }
+            }
+
+            if !root.error && root.state-text != "" && !root.playing: Text {
                 text: root.state-text;
-                color: #aaaaaa;
-                font-size: 13px;
+                color: Theme.text-secondary;
+                font-size: Theme.fs-secondary;
                 horizontal-alignment: center;
+                vertical-alignment: center;
                 wrap: word-wrap;
                 width: parent.width - 48px;
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
+                height: parent.height;
             }
 
-            Text {
-                text: root.decode-text;
-                color: #555555;
-                font-size: 10px;
-                x: 10px;
-                y: parent.height - self.height - 8px;
-            }
-            Text {
-                text: root.stats-text;
-                color: #555555;
-                font-size: 10px;
-                x: 10px;
-                y: parent.height - self.height - 22px;
+            if root.diagnostics: VerticalLayout {
+                spacing: 2px;
+                x: Theme.space-md;
+                y: parent.height - self.height - Theme.space-sm;
+
+                Text {
+                    text: root.stats-text;
+                    color: Theme.text-muted;
+                    font-size: 10px;
+                    visible: root.stats-text != "";
+                }
+                Text {
+                    text: root.decode-text;
+                    color: Theme.text-muted;
+                    font-size: 10px;
+                    visible: root.decode-text != "";
+                }
             }
         }
 
+        // Controls auto-hide during active playback; always visible while
+        // paused (spec section 8 control behavior).
         PlayerControls {
+            visible: !root.controls-hidden;
             playing: root.playing;
             position: root.position;
             duration: root.duration;
             volume: root.volume;
             position-text: root.position-text;
             duration-text: root.duration-text;
-            music: root.music;
+            play-pause => {
+                root.play-pause();
+            }
+            seek(seconds) => {
+                root.seek(seconds);
+            }
+            volume-changed(value) => {
+                root.volume-changed(value);
+            }
+            toggle-fullscreen => {
+                root.toggle-fullscreen();
+            }
+            interacted => {
+                root.player-activity();
+            }
+        }
+
+        // Title and channel below the controls (spec layout).
+        Rectangle {
+            height: 52px;
+            background: Theme.bg;
+
+            VerticalLayout {
+                padding-left: Theme.space-lg;
+                padding-right: Theme.space-lg;
+                alignment: center;
+                spacing: 2px;
+
+                Text {
+                    text: root.title == "" ? "UltraTube player" : root.title;
+                    color: Theme.text;
+                    font-size: Theme.fs-card;
+                    font-weight: 500;
+                    overflow: elide;
+                    max-height: 20px;
+                }
+                Text {
+                    text: root.channel;
+                    color: Theme.text-secondary;
+                    font-size: Theme.fs-secondary;
+                    overflow: elide;
+                    max-height: 16px;
+                }
+            }
+        }
+    }
+
+    // Music mode: centered artwork, track info and transport (spec section 10).
+    if root.music: VerticalLayout {
+        Rectangle {
+            height: 48px;
+
+            HorizontalLayout {
+                padding-left: Theme.space-sm;
+                padding-right: Theme.space-lg;
+                spacing: Theme.space-sm;
+
+                IconButton {
+                    icon: IconKind.back;
+                    icon-color: Theme.text;
+                    clicked => {
+                        root.back();
+                    }
+                }
+                Text {
+                    text: "UltraTube";
+                    color: Theme.text;
+                    font-size: Theme.fs-body;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                IconButton {
+                    icon: root.favorite ? IconKind.star-filled : IconKind.star;
+                    icon-color: root.favorite ? Theme.warning : Theme.text-secondary;
+                    clicked => {
+                        root.toggle-favorite();
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                alignment: center;
+                spacing: Theme.space-md;
+
+                Rectangle {
+                    width: min(parent.width - 48px, 220px);
+                    height: self.width;
+                    border-radius: Theme.radius-lg;
+                    clip: true;
+                    background: Theme.elevated;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.thumbnail;
+                        image-fit: cover;
+                    }
+                }
+
+                Text {
+                    text: root.title == "" ? "UltraTube player" : root.title;
+                    color: Theme.text;
+                    font-size: Theme.fs-heading;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                    width: parent.width - 48px;
+                    max-height: 28px;
+                }
+                Text {
+                    text: root.channel;
+                    color: Theme.text-secondary;
+                    font-size: Theme.fs-card;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                    width: parent.width - 48px;
+                    max-height: 20px;
+                }
+                Text {
+                    text: root.state-text;
+                    color: Theme.text-muted;
+                    font-size: Theme.fs-secondary;
+                    horizontal-alignment: center;
+                    visible: !root.error && root.state-text != "" && !root.playing;
+                    width: parent.width - 48px;
+                    max-height: 18px;
+                }
+
+                if root.error: VerticalLayout {
+                    spacing: Theme.space-sm;
+                    padding-top: Theme.space-sm;
+
+                    Text {
+                        text: "Unable to play this video.";
+                        color: Theme.error;
+                        font-size: Theme.fs-card;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+
+                        Button {
+                            text: "Back to Home";
+                            clicked => {
+                                root.back();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        PlayerControls {
+            music: true;
+            playing: root.playing;
+            position: root.position;
+            duration: root.duration;
+            volume: root.volume;
+            position-text: root.position-text;
+            duration-text: root.duration-text;
             has-next: root.has-next;
             has-prev: root.has-prev;
             repeat: root.repeat;
-            play-pause => { root.play-pause(); }
-            seek(seconds) => { root.seek(seconds); }
-            volume-changed(value) => { root.volume-changed(value); }
-            toggle-fullscreen => { root.toggle-fullscreen(); }
-            next-track => { root.next-track(); }
-            previous-track => { root.previous-track(); }
-            cycle-repeat => { root.cycle-repeat(); }
+            play-pause => {
+                root.play-pause();
+            }
+            seek(seconds) => {
+                root.seek(seconds);
+            }
+            volume-changed(value) => {
+                root.volume-changed(value);
+            }
+            next-track => {
+                root.next-track();
+            }
+            previous-track => {
+                root.previous-track();
+            }
+            cycle-repeat => {
+                root.cycle-repeat();
+            }
+            interacted => {
+                root.player-activity();
+            }
         }
     }
 }

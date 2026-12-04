@@ -17,6 +17,7 @@ path = "src/main.rs"
 [dependencies]
 ultratube-core = { workspace = true }
 ultratube-discovery = { workspace = true }
+ultratube-auth = { workspace = true }
 ultratube-resolver = { workspace = true }
 ultratube-playback = { workspace = true }
 ultratube-platform = { workspace = true }

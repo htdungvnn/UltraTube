@@ -1,0 +1,70 @@
+import { Theme, VideoItem } from "../common.slint";
+
+// Compact horizontal row for History and Favorites lists.
+export component ListCard inherits Rectangle {
+    in property <VideoItem> item;
+    callback clicked;
+
+    height: 64px;
+    border-radius: Theme.radius-sm;
+    background: pointer.has-hover ? Theme.hover : transparent;
+
+    pointer := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding: 8px;
+        spacing: Theme.space-md;
+
+        Rectangle {
+            width: 96px;
+            border-radius: Theme.radius-sm;
+            clip: true;
+            background: Theme.elevated;
+
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.item.thumbnail;
+                image-fit: cover;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.item.title;
+                color: Theme.text;
+                font-size: Theme.fs-card;
+                font-weight: 500;
+                overflow: elide;
+                max-height: 20px;
+            }
+            Text {
+                text: root.item.channel;
+                color: Theme.text-secondary;
+                font-size: Theme.fs-secondary;
+                overflow: elide;
+                max-height: 16px;
+            }
+            Text {
+                text: root.item.published;
+                color: Theme.text-muted;
+                font-size: Theme.fs-caption;
+                overflow: elide;
+                visible: root.item.published != "";
+                max-height: 14px;
+            }
+        }
+    }
+
+    animate background {
+        duration: 80ms;
+    }
+}

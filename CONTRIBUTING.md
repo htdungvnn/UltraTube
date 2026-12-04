@@ -42,7 +42,11 @@ measurements. The following is the status of each platform-specific piece:
 | Native video surface (`wid` embedding) | n/a (headless) | Phase 0 validation pending | Phase 0 validation pending |
 | Music Mode (audio-only resolve, queue, repeat) | implemented; playback unverified headless | verify on target | verify on target |
 | Privacy filter (tracker-domain list, in HTTP client) | implemented + unit-tested (allow-by-default) | same | same |
-| History / favorites, personalization, SponsorBlock, performance modes | not implemented (spec'd in `docs/`) | — | — |
+| Settings page (privacy, quota, cache, modes, diagnostics) | implemented | same | same |
+| Performance modes (static budgets) | implemented; effect unmeasured | verify on target | verify on target |
+| Diagnostics (RSS sampler, opt-in) | implemented (Linux RSS; others labeled unavailable) | verify on target | verify on target |
+| History / favorites (SQLite v2, star toggle, clear) | implemented + unit-tested | same | same |
+| Personalization engine, SponsorBlock | not implemented (spec'd in `docs/personalization_v1.0.md`) | — | — |
 
 If you cannot test a platform, keep CI configured for it, document the
 unverified behavior here, and do not claim it works.

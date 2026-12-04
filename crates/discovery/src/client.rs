@@ -164,7 +164,6 @@ impl Client {
         let key = self.api_key().ok_or_else(|| {
             Error::Config("YouTube API key is not configured. Set it in Settings or via ULTRATUBE_YOUTUBE_API_KEY.".into())
         })?;
-        self.quota().ensure_capacity(cost)?;
         let url = format!("{API_BASE}/{path}");
         let resp = self
             .inner
@@ -175,26 +174,61 @@ impl Client {
             .send()
             .await
             .map_err(map_http_err)?;
-        let status = resp.status();
-        let body = resp.bytes().await.map_err(map_http_err)?;
-        if !status.is_success() {
-            if let Some(reason) = api_error_reason(&body)
-                && matches!(reason.as_str(), "quotaExceeded" | "dailyLimitExceeded")
-            {
-                return Err(Error::QuotaExceeded);
-            }
-            let message = serde_json::from_slice::<ApiEnvelope>(&body)
-                .ok()
-                .and_then(|e| e.error.message)
-                .unwrap_or_else(|| format!("HTTP {status}"));
-            return Err(Error::YouTubeApi {
-                status: status.as_u16(),
-                message,
-            });
-        }
-        self.quota().spend(cost);
-        serde_json::from_slice(&body).map_err(|e| Error::Data(e.to_string()))
+        finish_json(resp, &self.inner.quota, cost).await
     }
+
+    /// Authorized YouTube Data API call: authenticates with the signed-in
+    /// user's OAuth bearer token instead of an API key (login spec PART 2/3).
+    /// Shares the quota tracker; authorized calls bill the OAuth client's
+    /// project, so the displayed quota stays a conservative estimate.
+    pub async fn get_json_authorized<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        params: &[(&str, String)],
+        cost: u64,
+        bearer_token: &str,
+    ) -> Result<T> {
+        self.quota().ensure_capacity(cost)?;
+        let url = format!("{API_BASE}/{path}");
+        let resp = self
+            .inner
+            .http
+            .get(&url)
+            .query(params)
+            .bearer_auth(bearer_token)
+            .send()
+            .await
+            .map_err(map_http_err)?;
+        finish_json(resp, &self.inner.quota, cost).await
+    }
+}
+
+/// Shared tail of both API paths: quota accounting, Google error mapping
+/// and JSON decoding. The cost is only spent on success.
+async fn finish_json<T: DeserializeOwned>(
+    resp: reqwest::Response,
+    quota: &QuotaTracker,
+    cost: u64,
+) -> Result<T> {
+    let status = resp.status();
+    let body = resp.bytes().await.map_err(map_http_err)?;
+    if !status.is_success() {
+        if let Some(reason) = api_error_reason(&body)
+            && matches!(reason.as_str(), "quotaExceeded" | "dailyLimitExceeded")
+        {
+            return Err(Error::QuotaExceeded);
+        }
+        let message = serde_json::from_slice::<ApiEnvelope>(&body)
+            .ok()
+            .and_then(|e| e.error.message)
+            .unwrap_or_else(|| format!("HTTP {status}"));
+        return Err(Error::YouTubeApi {
+            status: status.as_u16(),
+            message,
+        });
+    }
+    quota.spend(cost);
+    serde_json::from_slice(&body).map_err(|e| Error::Data(e.to_string()))
 }
 
 fn map_http_err(e: reqwest::Error) -> Error {

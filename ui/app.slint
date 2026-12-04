@@ -1,15 +1,24 @@
-import { Page, Theme, VideoItem, PageState } from "common.slint";
-export { Page, VideoItem, PageState }
+import { Page, Theme, VideoItem, VideoRow, PageState, ChannelItem, PlaylistItem } from "common.slint";
+export { Page, VideoItem, VideoRow, PageState, ChannelItem, PlaylistItem }
+import { Palette } from "std-widgets.slint";
+// Re-exported so main.rs can force the dark color scheme (spec: dark mode
+// is mandatory) before the window is shown.
+export { Palette }
+import { AppHeader } from "components/app_header.slint";
+import { MiniPlayer } from "components/mini_player.slint";
 import { HomePage } from "pages/home.slint";
 import { PlayerPage } from "pages/player.slint";
+import { SettingsPage } from "pages/settings.slint";
+import { SubscriptionsPage } from "pages/subscriptions.slint";
+import { PlaylistsPage } from "pages/playlists.slint";
 
 export component AppWindow inherits Window {
     title: "UltraTube";
     icon: @image-url("../docs/logo.png");
     preferred-width: 1200px;
     preferred-height: 800px;
-    min-width: 840px;
-    min-height: 560px;
+    min-width: 800px;
+    min-height: 520px;
     background: Theme.bg;
 
     in-out property <Page> current-page: Page.home;
@@ -18,19 +27,31 @@ export component AppWindow inherits Window {
     in property <bool> has-api-key;
 
     in property <[VideoItem]> explore-videos;
+    in property <[VideoRow]> explore-rows;
     in property <PageState> explore-state;
     in property <[string]> category-titles;
     in-out property <int> category-index;
     in property <bool> explore-has-more;
 
     in property <[VideoItem]> search-videos;
+    in property <[VideoRow]> search-rows;
+    in property <[VideoItem]> history-videos;
+    in property <[VideoItem]> favorite-videos;
     in property <PageState> search-state;
     in property <bool> search-has-more;
+
+    // Responsive browse grid (spec section 14): 2 columns small, 3 medium,
+    // 4 large. Rust rebuilds the row chunks when this changes.
+    in-out property <int> grid-columns: root.width >= 1440px ? 4 : (root.width >= 1024px ? 3 : 2);
+    changed grid-columns => {
+        root.columns-changed(self.grid-columns);
+    }
 
     in property <string> player-title;
     in property <string> player-channel;
     in property <image> player-thumbnail;
     in property <bool> player-music;
+    in property <bool> player-favorite;
     in property <bool> player-has-next;
     in property <bool> player-has-prev;
     in property <int> player-repeat;
@@ -43,16 +64,63 @@ export component AppWindow inherits Window {
     in property <float> player-volume;
     in property <string> player-position-text;
     in property <string> player-duration-text;
+    in property <bool> player-fullscreen;
+    in property <bool> player-error;
+    in property <bool> player-controls-hidden;
+
+    in property <bool> mini-player-active;
 
     in-out property <string> new-api-key;
-    in-out property <bool> music-tab;
+    in-out property <int> home-tab;
+    in-out property <string> search-query;
+
+    in-out property <bool> settings-privacy-enabled;
+    in property <int> settings-blocked-count;
+    in property <int> settings-quota-used;
+    in property <int> settings-quota-limit;
+    in property <int> settings-cache-mb;
+    in-out property <int> settings-performance-mode;
+    in property <string> settings-status;
+    in-out property <bool> settings-diagnostics-enabled;
+    in property <string> settings-diagnostics-rss;
+    in property <string> settings-version;
+    in-out property <bool> settings-personalization-enabled;
+
+    // Account area (login spec PART 4): auth state, header identity, and the
+    // authorized content pages. Guest users never see the authed sections.
+    in property <bool> signed-in;
+    in property <bool> auth-busy;
+    in property <string> account-name;
+    in property <string> account-email;
+    in property <string> account-initial;
+    in property <[ChannelItem]> subscription-channels;
+    in property <PageState> subscriptions-state;
+    in property <bool> subscriptions-has-more;
+    in property <string> channel-detail-id;
+    in property <string> channel-detail-title;
+    in property <bool> channel-detail-active;
+    in property <[VideoItem]> channel-videos;
+    in property <PageState> channel-state;
+    in property <bool> channel-has-more;
+    in property <[PlaylistItem]> playlists;
+    in property <PageState> playlists-state;
+    in property <bool> playlists-has-more;
+    in property <string> playlist-detail-title;
+    in property <bool> playlist-detail-active;
+    in property <[VideoItem]> playlist-videos;
+    in property <PageState> playlist-state;
+    in property <bool> playlist-has-more;
+
+    in-out property <string> new-oauth-client-id;
+    in property <bool> has-oauth-client-id;
 
     callback refresh-home();
     callback load-more-home();
+    callback load-more-search();
     callback category-changed(int);
     callback search-changed(string);
     callback submit-search(string);
-    callback load-more-search();
+    callback columns-changed(int);
     callback open-video(VideoItem);
     callback save-api-key();
     callback play-pause();
@@ -63,55 +131,333 @@ export component AppWindow inherits Window {
     callback previous-track();
     callback cycle-repeat();
     callback player-back();
+    callback player-activity();
+    callback mini-open();
+    callback mini-close();
+    callback open-settings();
+    callback select-tab(int);
+    callback clear-history();
+    callback clear-favorites();
+    callback toggle-favorite();
+    callback privacy-toggled(bool);
+    callback performance-mode-changed(int);
+    callback diagnostics-toggled(bool);
+    callback personalization-toggled(bool);
+    callback reset-recommendations();
+    callback dismiss-video(VideoItem);
+    callback clear-thumbnail-cache();
+    callback settings-back();
+    callback sign-in();
+    callback sign-out();
+    callback open-subscriptions();
+    callback open-playlists();
+    callback subscriptions-back();
+    callback open-channel(ChannelItem);
+    callback channel-back();
+    callback load-more-subscriptions();
+    callback load-more-channel-videos();
+    callback retry-channel();
+    callback open-playlist(PlaylistItem);
+    callback playlists-back();
+    callback load-more-playlists();
+    callback load-more-playlist-videos();
+    callback retry-playlist();
+    callback save-oauth-client-id();
 
-    home-view := HomePage {
-        visible: root.current-page == Page.home;
-        explore-videos: root.explore-videos;
-        explore-state: root.explore-state;
-        search-videos: root.search-videos;
-        search-state: root.search-state;
-        category-titles: root.category-titles;
-        category-index <=> root.category-index;
-        has-more: root.explore-has-more;
-        region-code: root.region-code;
-        has-api-key: root.has-api-key;
-        status-text: root.status-text;
-        new-api-key <=> root.new-api-key;
-        music-tab <=> root.music-tab;
-        load-more => { root.load-more-home(); }
-        open-video(video) => { root.open-video(video); }
-        category-changed(index) => { root.category-changed(index); }
-        search-changed(text) => { root.search-changed(text); }
-        submit-search(text) => { root.submit-search(text); }
-        save-api-key => { root.save-api-key(); }
-    }
+    VerticalLayout {
+        if root.current-page == Page.home: AppHeader {
+            search-placeholder: root.home-tab == 1 ? "Search music..." : "Search videos...";
+            search-query <=> root.search-query;
+            signed-in: root.signed-in;
+            auth-busy: root.auth-busy;
+            account-name: root.account-name;
+            account-email: root.account-email;
+            account-initial: root.account-initial;
+            search-changed(text) => {
+                root.search-changed(text);
+            }
+            submit-search(text) => {
+                root.submit-search(text);
+            }
+            open-settings => {
+                root.open-settings();
+            }
+            sign-in => {
+                root.sign-in();
+            }
+            sign-out => {
+                root.sign-out();
+            }
+            open-subscriptions => {
+                root.open-subscriptions();
+            }
+            open-playlists => {
+                root.open-playlists();
+            }
+        }
 
-    player-view := PlayerPage {
-        visible: root.current-page == Page.player;
-        title: root.player-title;
-        channel: root.player-channel;
-        thumbnail: root.player-thumbnail;
-        music: root.player-music;
-        has-next: root.player-has-next;
-        has-prev: root.player-has-prev;
-        repeat: root.player-repeat;
-        state-text: root.player-state-text;
-        decode-text: root.player-decode-text;
-        stats-text: root.player-stats-text;
-        playing: root.player-playing;
-        position: root.player-position;
-        duration: root.player-duration;
-        volume: root.player-volume;
-        position-text: root.player-position-text;
-        duration-text: root.player-duration-text;
-        play-pause => { root.play-pause(); }
-        seek(seconds) => { root.seek(seconds); }
-        volume-changed(value) => { root.volume-changed(value); }
-        toggle-fullscreen => { root.toggle-fullscreen(); }
-        next-track => { root.next-track(); }
-        previous-track => { root.previous-track(); }
-        cycle-repeat => { root.cycle-repeat(); }
-        back => { root.player-back(); }
+        Rectangle {
+            vertical-stretch: 1;
+
+            home-view := HomePage {
+                visible: root.current-page == Page.home;
+                explore-videos: root.explore-videos;
+                explore-rows: root.explore-rows;
+                explore-state: root.explore-state;
+                search-videos: root.search-videos;
+                search-rows: root.search-rows;
+                search-state: root.search-state;
+                category-titles: root.category-titles;
+                category-index <=> root.category-index;
+                has-more: root.explore-has-more;
+                search-has-more: root.search-has-more;
+                region-code: root.region-code;
+                has-api-key: root.has-api-key;
+                status-text: root.status-text;
+                signed-in: root.signed-in;
+                new-api-key <=> root.new-api-key;
+                home-tab <=> root.home-tab;
+                columns: root.grid-columns;
+                search-query <=> root.search-query;
+                select-tab(index) => {
+                    root.select-tab(index);
+                }
+                clear-history => {
+                    root.clear-history();
+                }
+                clear-favorites => {
+                    root.clear-favorites();
+                }
+                load-more => {
+                    root.load-more-home();
+                }
+                load-more-search => {
+                    root.load-more-search();
+                }
+                refresh-home => {
+                    root.refresh-home();
+                }
+                open-video(video) => {
+                    root.open-video(video);
+                }
+                dismiss-video(video) => {
+                    root.dismiss-video(video);
+                }
+                category-changed(index) => {
+                    root.category-changed(index);
+                }
+                submit-search(text) => {
+                    root.submit-search(text);
+                }
+                save-api-key => {
+                    root.save-api-key();
+                }
+                open-subscriptions => {
+                    root.open-subscriptions();
+                }
+                open-playlists => {
+                    root.open-playlists();
+                }
+            }
+
+            player-view := PlayerPage {
+                visible: root.current-page == Page.player;
+                title: root.player-title;
+                channel: root.player-channel;
+                thumbnail: root.player-thumbnail;
+                music: root.player-music;
+                favorite: root.player-favorite;
+                has-next: root.player-has-next;
+                has-prev: root.player-has-prev;
+                repeat: root.player-repeat;
+                state-text: root.player-state-text;
+                decode-text: root.player-decode-text;
+                stats-text: root.player-stats-text;
+                playing: root.player-playing;
+                position: root.player-position;
+                duration: root.player-duration;
+                volume: root.player-volume;
+                position-text: root.player-position-text;
+                duration-text: root.player-duration-text;
+                fullscreen: root.player-fullscreen;
+                error: root.player-error;
+                controls-hidden: root.player-controls-hidden;
+                diagnostics: root.settings-diagnostics-enabled;
+                play-pause => {
+                    root.play-pause();
+                }
+                seek(seconds) => {
+                    root.seek(seconds);
+                }
+                volume-changed(value) => {
+                    root.volume-changed(value);
+                }
+                toggle-fullscreen => {
+                    root.toggle-fullscreen();
+                }
+                toggle-favorite => {
+                    root.toggle-favorite();
+                }
+                next-track => {
+                    root.next-track();
+                }
+                previous-track => {
+                    root.previous-track();
+                }
+                cycle-repeat => {
+                    root.cycle-repeat();
+                }
+                player-activity => {
+                    root.player-activity();
+                }
+                back => {
+                    root.player-back();
+                }
+            }
+
+            settings-view := SettingsPage {
+                visible: root.current-page == Page.settings;
+                privacy-enabled <=> root.settings-privacy-enabled;
+                blocked-count: root.settings-blocked-count;
+                quota-used: root.settings-quota-used;
+                quota-limit: root.settings-quota-limit;
+                has-api-key: root.has-api-key;
+                cache-mb: root.settings-cache-mb;
+                performance-mode <=> root.settings-performance-mode;
+                settings-status: root.settings-status;
+                diagnostics-enabled <=> root.settings-diagnostics-enabled;
+                diagnostics-rss: root.settings-diagnostics-rss;
+                version: root.settings-version;
+                personalization-enabled <=> root.settings-personalization-enabled;
+                privacy-toggled(on) => {
+                    root.privacy-toggled(on);
+                }
+                performance-mode-changed(index) => {
+                    root.performance-mode-changed(index);
+                }
+                diagnostics-toggled(on) => {
+                    root.diagnostics-toggled(on);
+                }
+                personalization-toggled(on) => {
+                    root.personalization-toggled(on);
+                }
+                reset-recommendations => {
+                    root.reset-recommendations();
+                }
+                clear-cache => {
+                    root.clear-thumbnail-cache();
+                }
+                back => {
+                    root.settings-back();
+                }
+                save-oauth-client-id => {
+                    root.save-oauth-client-id();
+                }
+                new-oauth-client-id <=> root.new-oauth-client-id;
+                has-oauth-client-id: root.has-oauth-client-id;
+                signed-in: root.signed-in;
+                account-name: root.account-name;
+            }
+
+            subscriptions-view := SubscriptionsPage {
+                visible: root.current-page == Page.subscriptions;
+                channels: root.subscription-channels;
+                state: root.subscriptions-state;
+                has-more: root.subscriptions-has-more;
+                detail-active: root.channel-detail-active;
+                detail-title: root.channel-detail-title;
+                detail-channel-id: root.channel-detail-id;
+                channel-videos: root.channel-videos;
+                channel-state: root.channel-state;
+                channel-has-more: root.channel-has-more;
+                back => {
+                    root.subscriptions-back();
+                }
+                open-channel(channel) => {
+                    root.open-channel(channel);
+                }
+                channel-back => {
+                    root.open-subscriptions();
+                }
+                load-more => {
+                    root.load-more-subscriptions();
+                }
+                load-more-channel => {
+                    root.load-more-channel-videos();
+                }
+                retry-channel => {
+                    root.retry-channel();
+                }
+                retry-list => {
+                    root.open-subscriptions();
+                }
+                open-video(video) => {
+                    root.open-video(video);
+                }
+            }
+
+            playlists-view := PlaylistsPage {
+                visible: root.current-page == Page.playlists;
+                playlists: root.playlists;
+                state: root.playlists-state;
+                has-more: root.playlists-has-more;
+                detail-active: root.playlist-detail-active;
+                detail-title: root.playlist-detail-title;
+                playlist-videos: root.playlist-videos;
+                detail-state: root.playlist-state;
+                detail-has-more: root.playlist-has-more;
+                back => {
+                    root.playlists-back();
+                }
+                open-playlist(playlist) => {
+                    root.open-playlist(playlist);
+                }
+                playlist-back => {
+                    root.playlists-back();
+                }
+                load-more => {
+                    root.load-more-playlists();
+                }
+                load-more-detail => {
+                    root.load-more-playlist-videos();
+                }
+                retry-detail => {
+                    root.retry-playlist();
+                }
+                retry-list => {
+                    root.open-playlists();
+                }
+                open-video(video) => {
+                    root.open-video(video);
+                }
+            }
+        }
+
+        // Mini player (spec section 11): bottom of Home only, during an
+        // active music session. Reuses the shared playback callbacks.
+        if root.current-page == Page.home && root.mini-player-active: MiniPlayer {
+            title: root.player-title;
+            channel: root.player-channel;
+            thumbnail: root.player-thumbnail;
+            playing: root.player-playing;
+            has-next: root.player-has-next;
+            has-prev: root.player-has-prev;
+            play-pause => {
+                root.play-pause();
+            }
+            next-track => {
+                root.next-track();
+            }
+            previous-track => {
+                root.previous-track();
+            }
+            open-player => {
+                root.mini-open();
+            }
+            close => {
+                root.mini-close();
+            }
+        }
     }
 
     changed current-page => {

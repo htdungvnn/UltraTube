@@ -2,7 +2,7 @@
 
 **Document:** `docs/personalization_v1.0.md` · Version 1.0
 **Base spec:** `docs/implement_v1.0.md` (constraints, phases, DoD) · Read that first.
-**Status (2026-12):** **not yet implemented** — no history/favorites, recommendation engine, SponsorBlock, or privacy-toggles UI exists in code today. Everything below is the design for those features; the SQLite data model is the target schema.
+**Status (2026-12):** **Phase 2 implemented** — SQLite v2 schema (`videos`, `watch_history`, `favorites`), watch recording with position/completion, favorite star toggle, and History/Favorites tabs with clear controls. Still planned: the recommendation engine (phase 3) and SponsorBlock (phase 4); the SQLite data model below is now the live schema (minus the recommendation tables).
 
 **Principles:** Zero Account · Zero WebView · Privacy First · Ultra Performance.
 

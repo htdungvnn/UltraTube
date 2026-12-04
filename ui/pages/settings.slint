@@ -1,0 +1,342 @@
+import { Button, CheckBox, ComboBox, LineEdit, ListView } from "std-widgets.slint";
+import { Theme } from "../common.slint";
+import { IconButton, IconKind } from "../icons.slint";
+import { GhostButton } from "../components/controls.slint";
+
+// Settings (spec section 12): a compact page of essential preferences plus
+// an About block. English-only, dark mode default (the only theme).
+export component SettingsPage inherits Rectangle {
+    in-out property <bool> privacy-enabled;
+    in property <int> blocked-count;
+    in property <int> quota-used;
+    in property <int> quota-limit;
+    in property <bool> has-api-key;
+    in property <int> cache-mb;
+    in-out property <int> performance-mode;
+    in property <string> settings-status;
+    in-out property <bool> diagnostics-enabled;
+    in property <string> diagnostics-rss;
+    in property <string> version;
+    in property <bool> signed-in;
+    in property <string> account-name;
+    in-out property <string> new-oauth-client-id;
+    in property <bool> has-oauth-client-id;
+    in-out property <bool> personalization-enabled;
+    callback save-oauth-client-id();
+    callback privacy-toggled(bool);
+    callback performance-mode-changed(int);
+    callback diagnostics-toggled(bool);
+    callback personalization-toggled(bool);
+    callback reset-recommendations();
+    callback clear-cache();
+    callback back();
+
+    background: Theme.bg;
+
+    VerticalLayout {
+        padding: Theme.space-lg;
+        spacing: Theme.space-md;
+
+        HorizontalLayout {
+            spacing: Theme.space-sm;
+
+            IconButton {
+                icon: IconKind.back;
+                icon-color: Theme.text;
+                clicked => {
+                    root.back();
+                }
+            }
+            Text {
+                text: "Settings";
+                color: Theme.text;
+                font-size: Theme.fs-heading;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+
+        Flickable {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                width: parent.width;
+                spacing: Theme.space-md;
+
+                // Google account (optional, login spec) ------------------------
+                Rectangle {
+                    border-radius: Theme.radius-lg;
+                    background: Theme.elevated;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    VerticalLayout {
+                        padding: Theme.space-lg;
+                        spacing: Theme.space-sm;
+
+                        Text {
+                            text: "Google account";
+                            color: Theme.text;
+                            font-size: Theme.fs-card;
+                            font-weight: 600;
+                        }
+                        Text {
+                            text: root.signed-in
+                                ? "Signed in as " + (root.account-name != "" ? root.account-name : "your Google account") + ". Subscriptions and playlists use youtube.readonly only."
+                                : "Sign in from the header. Guest features never require an account; tokens are stored in the system keyring, never in files.";
+                            color: Theme.text-secondary;
+                            font-size: Theme.fs-secondary;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: "Google OAuth client ID: " + (root.has-oauth-client-id ? "configured" : "not set");
+                            color: Theme.text-muted;
+                            font-size: Theme.fs-caption;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.space-sm;
+
+                            LineEdit {
+                                horizontal-stretch: 1;
+                                placeholder-text: "OAuth 2.0 client ID (e.g. 1234.apps.googleusercontent.com)";
+                                text <=> root.new-oauth-client-id;
+                            }
+                            Button {
+                                text: "Save client ID";
+                                enabled: root.new-oauth-client-id != "";
+                                clicked => {
+                                    root.save-oauth-client-id();
+                                }
+                            }
+                        }
+                        Text {
+                            text: "Create an OAuth client ID of type \"Desktop app\" in Google Cloud Console (no client secret is used). You can also set ULTRATUBE_GOOGLE_CLIENT_ID. See docs/login.md.";
+                            color: Theme.text-muted;
+                            font-size: Theme.fs-caption;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                // Privacy -----------------------------------------------------
+                Rectangle {
+                    border-radius: Theme.radius-lg;
+                    background: Theme.elevated;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    VerticalLayout {
+                        padding: Theme.space-lg;
+                        spacing: Theme.space-sm;
+
+                        CheckBox {
+                            text: "Privacy protection";
+                            checked <=> root.privacy-enabled;
+                            toggled => {
+                                root.privacy-toggled(self.checked);
+                            }
+                        }
+                        Text {
+                            text: "Blocked tracker requests this session: " + root.blocked-count;
+                            color: Theme.text-secondary;
+                            font-size: Theme.fs-secondary;
+                        }
+                        Text {
+                            text: "Filters known tracking/ad hosts for requests UltraTube itself makes. Playback traffic is not filtered; YouTube in-stream advertisements are not blocked.";
+                            color: Theme.text-muted;
+                            font-size: Theme.fs-caption;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                // Playback ----------------------------------------------------
+                Rectangle {
+                    border-radius: Theme.radius-lg;
+                    background: Theme.elevated;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    VerticalLayout {
+                        padding: Theme.space-lg;
+                        spacing: Theme.space-sm;
+
+                        HorizontalLayout {
+                            spacing: Theme.space-md;
+
+                            Text {
+                                text: "Performance mode";
+                                color: Theme.text;
+                                font-size: Theme.fs-card;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            ComboBox {
+                                width: 160px;
+                                model: ["Performance", "Balanced", "Ultra Eco"];
+                                current-index <=> root.performance-mode;
+                                changed current-index => {
+                                    root.performance-mode-changed(self.current-index);
+                                }
+                            }
+                        }
+                        Text {
+                            text: "YouTube API quota today: " + root.quota-used + " / " + root.quota-limit + " units";
+                            color: Theme.text-secondary;
+                            font-size: Theme.fs-secondary;
+                        }
+                        Text {
+                            text: root.has-api-key ? "API key: configured"
+                                : "API key: not set (set it on the Home screen or via ULTRATUBE_YOUTUBE_API_KEY)";
+                            color: Theme.text-muted;
+                            font-size: Theme.fs-caption;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                // Personalization -----------------------------------------------
+                Rectangle {
+                    border-radius: Theme.radius-lg;
+                    background: Theme.elevated;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    VerticalLayout {
+                        padding: Theme.space-lg;
+                        spacing: Theme.space-sm;
+
+                        CheckBox {
+                            text: "Personalized Explore";
+                            checked <=> root.personalization-enabled;
+                            toggled => {
+                                root.personalization-toggled(self.checked);
+                            }
+                        }
+                        Text {
+                            text: "Reranks the Explore list with a local, rule-based profile built from watch history. Nothing is sent anywhere.";
+                            color: Theme.text-muted;
+                            font-size: Theme.fs-caption;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            GhostButton {
+                                label: "Reset recommendations";
+                                clicked => {
+                                    root.reset-recommendations();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Storage -----------------------------------------------------
+                Rectangle {
+                    border-radius: Theme.radius-lg;
+                    background: Theme.elevated;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    HorizontalLayout {
+                        padding: Theme.space-lg;
+                        spacing: Theme.space-md;
+
+                        Text {
+                            text: "Thumbnail cache: " + root.cache-mb + " MB";
+                            color: Theme.text;
+                            font-size: Theme.fs-card;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        GhostButton {
+                            label: "Clear cache";
+                            clicked => {
+                                root.clear-cache();
+                            }
+                        }
+                    }
+                }
+
+                // Diagnostics ---------------------------------------------------
+                Rectangle {
+                    border-radius: Theme.radius-lg;
+                    background: Theme.elevated;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    VerticalLayout {
+                        padding: Theme.space-lg;
+                        spacing: Theme.space-sm;
+
+                        CheckBox {
+                            text: "Enable diagnostics";
+                            checked <=> root.diagnostics-enabled;
+                            toggled => {
+                                root.diagnostics-toggled(self.checked);
+                            }
+                        }
+                        Text {
+                            text: root.diagnostics-rss;
+                            color: Theme.text-secondary;
+                            font-size: Theme.fs-secondary;
+                            visible: root.diagnostics-rss != "";
+                        }
+                        Text {
+                            text: "Sampling is event-driven and stops when you leave this page. Metrics that cannot be measured on this platform are labeled unavailable, never estimated.";
+                            color: Theme.text-muted;
+                            font-size: Theme.fs-caption;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                // About ---------------------------------------------------------
+                Rectangle {
+                    border-radius: Theme.radius-lg;
+                    background: Theme.elevated;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    VerticalLayout {
+                        padding: Theme.space-lg;
+                        spacing: Theme.space-xs;
+
+                        Text {
+                            text: "About";
+                            color: Theme.text;
+                            font-size: Theme.fs-card;
+                            font-weight: 600;
+                        }
+                        Text {
+                            text: "UltraTube " + root.version;
+                            color: Theme.text-secondary;
+                            font-size: Theme.fs-secondary;
+                        }
+                        Text {
+                            text: "Watch. Listen. Simply. - Open source under the MIT license.";
+                            color: Theme.text-muted;
+                            font-size: Theme.fs-caption;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: Theme.space-xs;
+                }
+            }
+        }
+
+        Text {
+            text: root.settings-status;
+            color: Theme.text-muted;
+            font-size: Theme.fs-caption;
+            visible: root.settings-status != "";
+            wrap: word-wrap;
+        }
+    }
+}

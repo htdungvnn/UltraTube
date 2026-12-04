@@ -1,0 +1,270 @@
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "../common.slint";
+import { IconButton, IconKind } from "../icons.slint";
+
+// Accent-outlined sign-in button (login spec PART 4.2 header).
+component SignInButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    height: 36px;
+    width: label-text.preferred-width + 28px;
+    border-radius: Theme.radius-pill;
+    border-width: 1px;
+    border-color: Theme.accent;
+    background: root.enabled
+        ? (ta.pressed ? Theme.accent-pressed : (ta.has-hover ? Theme.hover : transparent))
+        : transparent;
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    label-text := Text {
+        text: root.label;
+        color: root.enabled ? Theme.accent : Theme.text-muted;
+        font-size: Theme.fs-secondary;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    animate background {
+        duration: 60ms;
+    }
+}
+
+// Compact menu row inside the account popover.
+component GhostLink inherits Rectangle {
+    in property <string> label;
+    in property <bool> danger: false;
+    callback clicked;
+
+    height: 32px;
+    border-radius: Theme.radius-sm;
+    background: ta.pressed ? Theme.bg : (ta.has-hover ? Theme.hover : transparent);
+
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    Text {
+        text: root.label;
+        color: root.danger ? Theme.error : Theme.text-secondary;
+        font-size: Theme.fs-secondary;
+        x: Theme.space-sm;
+        vertical-alignment: center;
+    }
+
+    animate background {
+        duration: 60ms;
+    }
+}
+
+
+
+// 56px global shell header (spec section 5): brand left, search center,
+// auth + settings right. Only shown on Home.
+// Auth states (login spec PART 4.2/4.3/4.5): guests see "Sign in";
+// signed-in users see the avatar which opens the compact account menu.
+export component AppHeader inherits Rectangle {
+    in property <string> search-placeholder: "Search videos...";
+    in-out property <string> search-query;
+    in property <bool> signed-in;
+    in property <bool> auth-busy;
+    in property <string> account-name;
+    in property <string> account-email;
+    in property <string> account-initial;
+    callback search-changed(string);
+    callback submit-search(string);
+    callback open-settings();
+    callback sign-in();
+    callback sign-out();
+    callback open-subscriptions();
+    callback open-playlists();
+
+    height: 56px;
+    background: Theme.bg;
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.border;
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-lg;
+        padding-right: Theme.space-lg;
+        spacing: Theme.space-lg;
+
+        Rectangle {
+            HorizontalLayout {
+                spacing: Theme.space-sm;
+                alignment: center;
+
+                Image {
+                    source: @image-url("../../docs/logo.png");
+                    width: 28px;
+                    height: 28px;
+                    image-fit: contain;
+                }
+                Text {
+                    text: "UltraTube";
+                    color: Theme.text;
+                    font-size: Theme.fs-title;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+
+            LineEdit {
+                width: min(parent.width, 520px);
+                height: 36px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                placeholder-text: root.search-placeholder;
+                text <=> root.search-query;
+                edited(text) => {
+                    root.search-changed(text);
+                }
+                accepted(text) => {
+                    root.submit-search(text);
+                }
+            }
+        }
+
+        // Auth area: sign-in button (guest) or avatar + account menu.
+        Rectangle {
+            width: 220px;
+
+            if !root.signed-in: SignInButton {
+                y: (parent.height - self.height) / 2;
+                x: parent.width - self.width;
+                label: root.auth-busy ? "Signing in..." : "Sign in with Google";
+                enabled: !root.auth-busy;
+                clicked => {
+                    root.sign-in();
+                }
+            }
+
+            if root.signed-in: avatar := Rectangle {
+                width: 36px;
+                height: 36px;
+                x: parent.width - self.width;
+                y: (parent.height - self.height) / 2;
+                border-radius: Theme.radius-pill;
+                background: Theme.accent;
+
+                ta := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => {
+                        account-menu.show();
+                    }
+                }
+
+                Text {
+                    text: root.account-initial;
+                    color: Theme.on-accent;
+                    font-size: Theme.fs-body;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                account-menu := PopupWindow {
+                    x: root.width - 260px;
+                    y: 52px;
+                    width: 248px;
+                    height: 232px;
+
+                    Rectangle {
+                        background: Theme.elevated;
+                        border-radius: Theme.radius-md;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        VerticalLayout {
+                            padding: Theme.space-md;
+                            spacing: Theme.space-sm;
+
+                            Text {
+                                text: "Account";
+                                color: Theme.text-muted;
+                                font-size: Theme.fs-caption;
+                                font-weight: 600;
+                            }
+                            Text {
+                                text: root.account-name != "" ? root.account-name : "Google account";
+                                color: Theme.text;
+                                font-size: Theme.fs-card;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: root.account-email;
+                                color: Theme.text-secondary;
+                                font-size: Theme.fs-secondary;
+                                overflow: elide;
+                                visible: root.account-email != "";
+                            }
+
+                            Rectangle {
+                                height: 1px;
+                                background: Theme.border;
+                            }
+
+                            GhostLink {
+                                label: "Subscriptions";
+                                clicked => {
+                                    account-menu.close();
+                                    root.open-subscriptions();
+                                }
+                            }
+                            GhostLink {
+                                label: "My Playlists";
+                                clicked => {
+                                    account-menu.close();
+                                    root.open-playlists();
+                                }
+                            }
+
+                            Rectangle {
+                                height: 1px;
+                                background: Theme.border;
+                            }
+
+                            GhostLink {
+                                label: "Sign Out";
+                                danger: true;
+                                clicked => {
+                                    account-menu.close();
+                                    root.sign-out();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        IconButton {
+            icon: IconKind.settings;
+            icon-color: Theme.text-secondary;
+            clicked => {
+                root.open-settings();
+            }
+        }
+    }
+}

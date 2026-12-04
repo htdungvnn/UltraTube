@@ -1,0 +1,186 @@
+import { Button } from "std-widgets.slint";
+import { Theme } from "../common.slint";
+
+// Shared global states (spec section 13): loading placeholders, empty and
+// error with a single recovery action. No blocking dialogs, no animation.
+
+export component EmptyState inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle: "";
+
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.space-xs;
+        padding: Theme.space-xl;
+
+        Text {
+            text: root.title;
+            color: Theme.text-secondary;
+            font-size: Theme.fs-body;
+            font-weight: 500;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.subtitle;
+            color: Theme.text-muted;
+            font-size: Theme.fs-secondary;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            visible: root.subtitle != "";
+        }
+    }
+}
+
+export component ErrorState inherits Rectangle {
+    in property <string> title: "Something went wrong.";
+    in property <string> subtitle: "Please try again.";
+    callback retry();
+
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.space-md;
+        padding: Theme.space-xl;
+
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: Theme.fs-body;
+            font-weight: 600;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.subtitle;
+            color: Theme.text-secondary;
+            font-size: Theme.fs-secondary;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            visible: root.subtitle != "";
+        }
+        HorizontalLayout {
+            alignment: center;
+
+            Button {
+                text: "Try again";
+                clicked => {
+                    root.retry();
+                }
+            }
+        }
+    }
+}
+
+component SkeletonTile inherits Rectangle {
+    height: self.width * 9 / 16 + 50px;
+    border-radius: Theme.radius-md;
+
+    VerticalLayout {
+        spacing: Theme.space-xs;
+
+        Rectangle {
+            height: self.width * 9 / 16;
+            border-radius: Theme.radius-sm;
+            background: rgba(255, 255, 255, 0.05);
+        }
+        Rectangle {
+            height: 10px;
+            width: parent.width - 24px;
+            border-radius: 5px;
+            background: rgba(255, 255, 255, 0.05);
+        }
+        Rectangle {
+            height: 8px;
+            width: parent.width / 2;
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.04);
+        }
+    }
+}
+
+component SkeletonRow inherits Rectangle {
+    in property <int> columns;
+    in property <length> tile-width;
+
+    height: root.tile-width * 9 / 16 + 50px;
+    HorizontalLayout {
+        spacing: Theme.space-lg;
+
+        if root.columns > 0: SkeletonTile {
+            width: root.tile-width;
+        }
+        if root.columns > 1: SkeletonTile {
+            width: root.tile-width;
+        }
+        if root.columns > 2: SkeletonTile {
+            width: root.tile-width;
+        }
+        if root.columns > 3: SkeletonTile {
+            width: root.tile-width;
+        }
+    }
+}
+
+// Lightweight grid placeholder shown while the first page loads.
+export component SkeletonGrid inherits Rectangle {
+    in property <int> columns;
+    in property <length> tile-width;
+
+    VerticalLayout {
+        padding: Theme.space-lg;
+        spacing: Theme.space-lg;
+
+        SkeletonRow {
+            columns: root.columns;
+            tile-width: root.tile-width;
+        }
+        SkeletonRow {
+            columns: root.columns;
+            tile-width: root.tile-width;
+        }
+    }
+}
+
+// Lightweight list placeholder (music rows).
+export component SkeletonList inherits Rectangle {
+    VerticalLayout {
+        padding: Theme.space-lg;
+        spacing: Theme.space-sm;
+
+        for i in [0, 1, 2, 3, 4, 5]: Rectangle {
+            height: 56px;
+            border-radius: Theme.radius-sm;
+            background: rgba(255, 255, 255, 0.04);
+
+            HorizontalLayout {
+                padding: Theme.space-sm;
+                spacing: Theme.space-md;
+
+                Rectangle {
+                    width: 48px;
+                    height: 48px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: Theme.radius-sm;
+                    background: rgba(255, 255, 255, 0.05);
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 6px;
+
+                    Rectangle {
+                        height: 10px;
+                        width: 180px;
+                        border-radius: 5px;
+                        background: rgba(255, 255, 255, 0.05);
+                    }
+                    Rectangle {
+                        height: 8px;
+                        width: 90px;
+                        border-radius: 4px;
+                        background: rgba(255, 255, 255, 0.04);
+                    }
+                }
+            }
+        }
+    }
+}

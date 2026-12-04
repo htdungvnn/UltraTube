@@ -1,0 +1,35 @@
+[package]
+name = "ultratube-auth"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Optional Google OAuth 2.0 sign-in (PKCE) and authorized YouTube Data API access for UltraTube"
+
+[dependencies]
+ultratube-core = { workspace = true }
+ultratube-discovery = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+base64 = "0.23"
+sha2 = "0.10"
+getrandom = "0.2"
+url = "2"
+webbrowser = "1"
+thiserror = { workspace = true }
+
+# Per-platform system credential stores (login spec PART 2.2). Tokens are
+# never written to plaintext files; if no system store is available the
+# session degrades to in-memory-only (see secure.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+[target.'cfg(target_os = "linux")'.dependencies]
+# Pure-Rust Secret Service client (zbus + rust crypto): no libdbus C
+# dependency, so stock CI images build without extra apt packages. The
+# async-io runtime keeps keyring calls off the app's tokio workers.
+keyring = { version = "3", features = ["async-secret-service", "async-io", "crypto-rust"] }

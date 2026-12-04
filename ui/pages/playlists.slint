@@ -1,0 +1,216 @@
+import { Button, ListView } from "std-widgets.slint";
+import { Theme, VideoItem, PageState, PlaylistItem } from "../common.slint";
+import { IconButton, IconKind } from "../icons.slint";
+import { ListCard } from "../components/list_card.slint";
+import { EmptyState, ErrorState, SkeletonList } from "../components/states.slint";
+
+// Playlist row: thumbnail, title, video count when available (PART 3.3).
+component PlaylistRow inherits Rectangle {
+    in property <PlaylistItem> playlist;
+    callback clicked;
+
+    height: 72px;
+    border-radius: Theme.radius-sm;
+    background: pointer.has-hover ? Theme.hover : transparent;
+
+    pointer := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding: 8px;
+        spacing: Theme.space-md;
+
+        Rectangle {
+            width: 106px;
+            border-radius: Theme.radius-sm;
+            clip: true;
+            background: Theme.elevated;
+
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.playlist.thumbnail;
+                image-fit: cover;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.playlist.title;
+                color: Theme.text;
+                font-size: Theme.fs-card;
+                font-weight: 500;
+                overflow: elide;
+                max-height: 20px;
+            }
+            Text {
+                text: root.playlist.count != "" ? root.playlist.count + " videos" : "";
+                color: Theme.text-muted;
+                font-size: Theme.fs-caption;
+                visible: root.playlist.count != "";
+                max-height: 14px;
+            }
+        }
+    }
+
+    animate background {
+        duration: 80ms;
+    }
+}
+
+
+// My Playlists (login spec PART 3.3): view playlists, open one, browse and
+// play its videos. No editing, no bulk operations, no sharing management.
+export component PlaylistsPage inherits Rectangle {
+    in property <[PlaylistItem]> playlists;
+    in property <PageState> state;
+    in property <bool> has-more;
+
+    in property <bool> detail-active;
+    in property <string> detail-title;
+    in property <[VideoItem]> playlist-videos;
+    in property <PageState> detail-state;
+    in property <bool> detail-has-more;
+
+    callback back();
+    callback open-playlist(PlaylistItem);
+    callback playlist-back();
+    callback load-more();
+    callback load-more-detail();
+    callback open-video(VideoItem);
+    callback retry-detail();
+    callback retry-list();
+
+    background: Theme.bg;
+
+    VerticalLayout {
+        padding: Theme.space-lg;
+        spacing: Theme.space-md;
+
+        HorizontalLayout {
+            spacing: Theme.space-sm;
+
+            IconButton {
+                icon: IconKind.back;
+                icon-color: Theme.text;
+                clicked => {
+                    if root.detail-active {
+                        root.playlist-back();
+                    } else {
+                        root.back();
+                    }
+                }
+            }
+            Text {
+                text: root.detail-active ? root.detail-title : "My Playlists";
+                color: Theme.text;
+                font-size: Theme.fs-heading;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+
+            // Playlist list --------------------------------------------------
+            if !root.detail-active: Rectangle {
+                if root.state.error != "": ErrorState {
+                    retry => {
+                        root.retry-list();
+                    }
+                }
+
+                if root.state.error == "" && root.state.loading && root.playlists.length == 0: SkeletonList {
+                }
+
+                if root.state.error == "" && !root.state.loading && root.playlists.length == 0: EmptyState {
+                    title: "No playlists found.";
+                    subtitle: "Playlists you create on YouTube will appear here.";
+                }
+
+                if root.state.error == "" && root.playlists.length > 0: VerticalLayout {
+                    spacing: Theme.space-sm;
+
+                    ListView {
+                        vertical-stretch: 1;
+
+                        for playlist in root.playlists: PlaylistRow {
+                            playlist: playlist;
+                            clicked => {
+                                root.open-playlist(playlist);
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+
+                        Button {
+                            text: "Load more";
+                            visible: root.has-more && !root.state.loading;
+                            clicked => {
+                                root.load-more();
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Playlist videos ------------------------------------------------
+            if root.detail-active: Rectangle {
+                if root.detail-state.error != "": ErrorState {
+                    retry => {
+                        root.retry-detail();
+                    }
+                }
+
+                if root.detail-state.error == "" && root.detail-state.loading && root.playlist-videos.length == 0: SkeletonList {
+                }
+
+                if root.detail-state.error == "" && !root.detail-state.loading && root.playlist-videos.length == 0: EmptyState {
+                    title: "This playlist is empty.";
+                    subtitle: "Videos added to it on YouTube will appear here.";
+                }
+
+                if root.detail-state.error == "" && root.playlist-videos.length > 0: VerticalLayout {
+                    spacing: Theme.space-sm;
+
+                    ListView {
+                        vertical-stretch: 1;
+
+                        for video in root.playlist-videos: ListCard {
+                            item: video;
+                            clicked => {
+                                root.open-video(video);
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+
+                        Button {
+                            text: "Load more";
+                            visible: root.detail-has-more && !root.detail-state.loading;
+                            clicked => {
+                                root.load-more-detail();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

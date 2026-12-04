@@ -1,0 +1,119 @@
+import { Theme } from "../common.slint";
+import { IconButton, IconKind } from "../icons.slint";
+
+// 64px bottom bar on Home, visible only during an active music session
+// (spec section 11). Reuses the shared playback state - no second engine.
+export component MiniPlayer inherits Rectangle {
+    in property <string> title;
+    in property <string> channel;
+    in property <image> thumbnail;
+    in property <bool> playing;
+    in property <bool> has-next;
+    in property <bool> has-prev;
+    callback play-pause();
+    callback next-track();
+    callback previous-track();
+    callback open-player();
+    callback close();
+
+    height: 64px;
+    background: Theme.surface;
+
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.border;
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-lg;
+        padding-right: Theme.space-sm;
+        spacing: Theme.space-md;
+
+        Rectangle {
+            horizontal-stretch: 1;
+
+            info := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    root.open-player();
+                }
+            }
+
+            HorizontalLayout {
+                padding: Theme.space-sm;
+                spacing: Theme.space-md;
+
+                Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    border-radius: Theme.radius-sm;
+                    clip: true;
+                    background: Theme.elevated;
+
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.thumbnail;
+                        image-fit: cover;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+
+                    Text {
+                        text: root.title == "" ? "Music" : root.title;
+                        color: Theme.text;
+                        font-size: Theme.fs-card;
+                        font-weight: 500;
+                        overflow: elide;
+                        max-height: 20px;
+                    }
+                    Text {
+                        text: root.channel;
+                        color: Theme.text-secondary;
+                        font-size: Theme.fs-secondary;
+                        overflow: elide;
+                        max-height: 16px;
+                    }
+                }
+            }
+        }
+
+        IconButton {
+            icon: IconKind.prev;
+            size: 40px;
+            icon-color: Theme.text;
+            enabled: root.has-prev;
+            clicked => {
+                root.previous-track();
+            }
+        }
+        IconButton {
+            icon: root.playing ? IconKind.pause : IconKind.play;
+            size: 40px;
+            icon-color: Theme.text;
+            clicked => {
+                root.play-pause();
+            }
+        }
+        IconButton {
+            icon: IconKind.next;
+            size: 40px;
+            icon-color: Theme.text;
+            enabled: root.has-next;
+            clicked => {
+                root.next-track();
+            }
+        }
+        IconButton {
+            icon: IconKind.close;
+            size: 36px;
+            clicked => {
+                root.close();
+            }
+        }
+    }
+}

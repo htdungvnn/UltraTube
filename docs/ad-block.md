@@ -6,7 +6,7 @@
 > integrated into the shared HTTP client's `download_bytes`, enabled by
 > default (`ULTRATUBE_PRIVACY_FILTER=off` to disable), session-only blocked
 > counter (see ADR-012). Not implemented (P2): Settings toggle + visible
-> counter — no Settings page exists yet. **No YouTube ad blocking is claimed
+> counter (Settings page). **No YouTube ad blocking is claimed
 > or implemented** (§3.1/§3.2 constraints hold: ad traffic is served by the
 > playback path, which this filter does not touch).
 

@@ -1,5 +1,12 @@
 # UltraTube - Music Mode & Complete Performance Optimization
 
+> **Status (2026-12):** Music Mode P1 scope **implemented** — Videos/Music
+> switch on Home, shared engine with audio-only path (yt-dlp `bestaudio` +
+> mpv `vid=no`), bounded in-memory queue (200), Previous/Next, Repeat
+> Off/One/All, track-art player view (see ADR-011). Not implemented:
+> mini player, shuffle (P2). Performance targets remain unmeasured until a
+> benchmark session runs (`docs/benchmarks.md`).
+
 ## 1. Project Vision
 
 UltraTube is a lightweight, native, cross-platform

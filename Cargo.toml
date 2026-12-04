@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/app",
+    "crates/auth",
     "crates/core",
     "crates/discovery",
     "crates/resolver",
@@ -18,6 +19,7 @@ license = "MIT"
 
 [workspace.dependencies]
 ultratube-core = { path = "crates/core" }
+ultratube-auth = { path = "crates/auth" }
 ultratube-discovery = { path = "crates/discovery" }
 ultratube-resolver = { path = "crates/resolver" }
 ultratube-playback = { path = "crates/playback" }

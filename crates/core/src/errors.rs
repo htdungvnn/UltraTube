@@ -18,6 +18,10 @@ pub enum Error {
     Http(String),
     #[error("data error: {0}")]
     Data(String),
+    #[error("authentication error: {0}")]
+    Auth(String),
+    #[error("authentication session expired")]
+    SessionExpired,
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 }

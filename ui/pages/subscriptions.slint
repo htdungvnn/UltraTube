@@ -1,0 +1,224 @@
+import { Button, ListView } from "std-widgets.slint";
+import { Theme, VideoItem, PageState, ChannelItem } from "../common.slint";
+import { IconButton, IconKind } from "../icons.slint";
+import { ListCard } from "../components/list_card.slint";
+import { EmptyState, ErrorState, SkeletonList } from "../components/states.slint";
+
+// Subscribed channel row: avatar, name, browse action (PART 3.2 display).
+component ChannelRow inherits Rectangle {
+    in property <ChannelItem> channel;
+    callback clicked;
+
+    height: 64px;
+    border-radius: Theme.radius-sm;
+    background: pointer.has-hover ? Theme.hover : transparent;
+
+    pointer := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding: 8px;
+        spacing: Theme.space-md;
+
+        Rectangle {
+            width: 48px;
+            height: 48px;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.radius-pill;
+            clip: true;
+            background: Theme.elevated;
+
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.channel.thumbnail;
+                image-fit: cover;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.channel.title;
+                color: Theme.text;
+                font-size: Theme.fs-card;
+                font-weight: 500;
+                overflow: elide;
+                max-height: 20px;
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        Text {
+            text: "Latest uploads";
+            color: Theme.text-muted;
+            font-size: Theme.fs-caption;
+            vertical-alignment: center;
+        }
+    }
+
+    animate background {
+        duration: 80ms;
+    }
+}
+
+
+// Subscriptions (login spec PART 3.2): the signed-in user's channels, lazy
+// loaded and paginated. Opening a channel shows its latest public uploads.
+export component SubscriptionsPage inherits Rectangle {
+    in property <[ChannelItem]> channels;
+    in property <PageState> state;
+    in property <bool> has-more;
+
+    in property <bool> detail-active;
+    in property <string> detail-title;
+    in property <[VideoItem]> channel-videos;
+    in property <PageState> channel-state;
+    in property <bool> channel-has-more;
+
+    in property <string> detail-channel-id;
+    callback back();
+    callback open-channel(ChannelItem);
+    callback channel-back();
+    callback load-more();
+    callback load-more-channel();
+    callback open-video(VideoItem);
+    callback retry-channel();
+    callback retry-list();
+
+    background: Theme.bg;
+
+    VerticalLayout {
+        padding: Theme.space-lg;
+        spacing: Theme.space-md;
+
+        HorizontalLayout {
+            spacing: Theme.space-sm;
+
+            IconButton {
+                icon: IconKind.back;
+                icon-color: Theme.text;
+                clicked => {
+                    if root.detail-active {
+                        root.channel-back();
+                    } else {
+                        root.back();
+                    }
+                }
+            }
+            Text {
+                text: root.detail-active ? root.detail-title : "Subscriptions";
+                color: Theme.text;
+                font-size: Theme.fs-heading;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+
+            // Channel list ------------------------------------------------
+            if !root.detail-active: Rectangle {
+                if root.state.error != "": ErrorState {
+                    retry => {
+                        root.retry-list();
+                    }
+                }
+
+                if root.state.error == "" && root.state.loading && root.channels.length == 0: SkeletonList {
+                }
+
+                if root.state.error == "" && !root.state.loading && root.channels.length == 0: EmptyState {
+                    title: "No subscriptions found.";
+                    subtitle: "Channels you subscribe to on YouTube will appear here.";
+                }
+
+                if root.state.error == "" && root.channels.length > 0: VerticalLayout {
+                    spacing: Theme.space-sm;
+
+                    ListView {
+                        vertical-stretch: 1;
+
+                        for channel in root.channels: ChannelRow {
+                            channel: channel;
+                            clicked => {
+                                root.open-channel(channel);
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+
+                        Button {
+                            text: "Load more";
+                            visible: root.has-more && !root.state.loading;
+                            clicked => {
+                                root.load-more();
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Channel uploads ----------------------------------------------
+            if root.detail-active: Rectangle {
+                if root.channel-state.error != "": ErrorState {
+                    retry => {
+                        root.retry-channel();
+                    }
+                }
+
+                if root.channel-state.error == "" && root.channel-state.loading && root.channel-videos.length == 0: SkeletonList {
+                }
+
+                if root.channel-state.error == "" && !root.channel-state.loading && root.channel-videos.length == 0: EmptyState {
+                    title: "No public uploads.";
+                    subtitle: "This channel has no videos to show.";
+                }
+
+                if root.channel-state.error == "" && root.channel-videos.length > 0: VerticalLayout {
+                    spacing: Theme.space-sm;
+
+                    ListView {
+                        vertical-stretch: 1;
+
+                        for video in root.channel-videos: ListCard {
+                            item: video;
+                            clicked => {
+                                root.open-video(video);
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+
+                        Button {
+                            text: "Load more";
+                            visible: root.channel-has-more && !root.channel-state.loading;
+                            clicked => {
+                                root.load-more-channel();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+}

@@ -1,0 +1,78 @@
+import { Theme, VideoItem } from "../common.slint";
+
+// Compact music result row (spec section 9): small thumbnail, track title,
+// artist/channel, duration when available.
+export component MusicRow inherits Rectangle {
+    in property <VideoItem> item;
+    callback clicked;
+
+    height: 56px;
+    border-radius: Theme.radius-sm;
+    background: pointer.has-hover ? Theme.hover : transparent;
+
+    pointer := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-sm;
+        padding-right: Theme.space-md;
+        spacing: Theme.space-md;
+
+        Rectangle {
+            width: 48px;
+            height: 48px;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.radius-sm;
+            clip: true;
+            background: Theme.elevated;
+
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.item.thumbnail;
+                image-fit: cover;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.item.title;
+                color: Theme.text;
+                font-size: Theme.fs-card;
+                font-weight: 500;
+                overflow: elide;
+                max-height: 20px;
+            }
+            Text {
+                text: root.item.channel;
+                color: Theme.text-secondary;
+                font-size: Theme.fs-secondary;
+                overflow: elide;
+                max-height: 16px;
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        Text {
+            text: root.item.duration;
+            color: Theme.text-muted;
+            font-size: Theme.fs-caption;
+            vertical-alignment: center;
+            visible: root.item.duration != "";
+        }
+    }
+
+    animate background {
+        duration: 80ms;
+    }
+}

@@ -10,12 +10,14 @@ consequences observed so far. **Implementation status** is stated per entry:
 | 002 | libmpv as the only playback engine | implemented (feature `native-playback`; surface/hwdec verified on target only) |
 | 003 | Resolver interface + optional isolated yt-dlp adapter | implemented (Settings toggle planned) |
 | 004 | Bounded resources everywhere | implemented |
-| 005 | Slint UI with thread-local model slots | implemented (home/search models; history/favorites planned) |
+| 005 | Slint UI with thread-local model slots | implemented (home/search/history/favorites models) |
 | 006 | Crate layout | implemented |
-| 007 | Performance modes as static budgets | planned |
-| 008 | Diagnostics opt-in, event-driven, honestly labeled | partial (decode label; RSS sampler pending) |
-| 009 | Local rule-based recommendation engine | planned |
+| 007 | Performance modes as static budgets | implemented (no adaptive engine, per §6 rule) |
+| 008 | Diagnostics opt-in, event-driven, honestly labeled | implemented (RSS on Linux; macOS/Windows adapters pending) |
+| 009 | Local rule-based recommendation engine | planned (phase-2 storage: history/favorites/metadata cache done) |
 | 010 | Optional SponsorBlock integration | planned |
+| 011 | Music Mode on the shared playback engine | implemented |
+| 012 | Allow-by-default privacy filter in the HTTP client | implemented (UI toggle/counter pending) |
 
 ## ADR-001: Zero-WebView playback architecture
 
@@ -121,8 +123,11 @@ seams that matter for testing.
 
 ## ADR-007: Performance modes as static budgets (no adaptive engine yet)
 
-**Status.** Planned — decision accepted, not implemented yet; `Config` today
-ships only the Balanced-equivalent defaults (4-way prefetch, 256 MB cache).
+**Status.** Implemented (2026-12): the mode selector lives in Settings, maps
+to per-mode thumbnail concurrency (8/4/2) and cache caps (512/256/96 MB),
+applies the cache cap live via `BoundedDiskCache::set_max_bytes`, and persists
+the choice in SQLite (`performance_mode`). In Ultra Eco, new thumbnail
+downloads are skipped while the player page is visible.
 
 **Decision.** The user-facing performance mode selector (Performance /
 Balanced / Ultra Eco) maps to static resource budgets — thumbnail prefetch
@@ -145,9 +150,12 @@ sessions demonstrate benefits.
 
 ## ADR-008: Diagnostics are opt-in, event-driven, and honestly labeled
 
-**Status.** Partial — the decode-path label (hardware/software, from mpv
-property events) is implemented and shown on the player page; the RSS sampler,
-Settings-page diagnostics, and per-platform RSS adapters are pending.
+**Status.** Implemented (2026-12): the decode-path label ships on the player
+page and the opt-in diagnostics card in Settings runs a 5-second RSS sampler
+only while that page is visible (stopped on navigation), reading
+`/proc/self/status` on Linux and labeling the metric unavailable elsewhere
+(`crates/platform::resident_memory_bytes` returns `None` until macOS/Windows
+adapters are implemented and validated on target hardware).
 
 **Decision.** Playback diagnostics (codec, resolution, fps, dropped frames)
 come from libmpv property-change events observed on the existing event thread
@@ -167,12 +175,15 @@ retained (bounded: one line of current state).
 
 ## ADR-009: Local rule-based recommendation engine
 
-**Status.** Planned — decision accepted, not implemented yet (no
-`recommend.rs`, no v2 SQLite migrations); the design below is binding for the
+**Status.** Recommendation engine still planned; the phase-2 storage it sits
+on is done (2026-12): SQLite v2 migration with `videos` metadata cache,
+`watch_history` (position/completion) and `favorites`, recorded on watch and
+user-clearable. No `recommend.rs` yet; the design below is binding for the
 implementation.
 
 **Decision.** Personalized Explore is computed entirely on-device with a
-rule-based ranker (`crates/core/src/recommend.rs`) implementing the scoring
+rule-based ranker (planned at `crates/core/src/recommend.rs`) implementing the
+scoring
 formula from `docs/personalization_v1.0.md` section 5
 (0.30 topic + 0.20 channel + 0.15 watch-history similarity + 0.15 freshness +
 0.10 discovery + 0.10 explicit feedback; weights are initial configuration,
@@ -221,3 +232,54 @@ bypass DRM or authentication (see `docs/compliance.md`). Segment categories
 are restricted to the service's actual set (sponsor, intro, outro, selfpromo,
 interaction, preview); unknown categories from the API are stored but only
 the configured set is acted upon.
+
+## ADR-011: Music Mode on the shared playback engine
+
+**Decision.** Music Mode reuses the single libmpv engine and the yt-dlp
+resolver unchanged; it differs only in what is requested and rendered. The
+resolver asks for an audio-only format (`bestaudio/best`) and the engine sets
+mpv's `vid=no` for the session, so no video frames are decoded or rendered —
+the player page shows the track's thumbnail instead. Home gains a
+Videos/Music switch backed by the same search infrastructure and result
+components. Opening a track snapshots the visible list into a bounded
+in-memory queue (200 entries max) that drives Previous/Next; repeat modes are
+Off / One / All. Repeat One restarts the in-memory resolved stream directly
+(never persisted); advancing to another track re-resolves because resolved
+URLs expire.
+
+**Why.** `docs/music.md` requires one playback controller, one active
+session, and no second engine; audio-only output is the minimal way to cut
+decode and memory cost while staying within the same (non-official,
+disclosed) resolution path — it does not claim or imply additional legality
+beyond the existing yt-dlp integration (`docs/compliance.md`).
+
+**Consequences.** Music Mode inherits yt-dlp availability and failure modes;
+audio-only fails exactly like video resolution fails (typed errors). The
+mini-player and shuffle are not implemented. Music RAM/CPU targets in the
+spec remain unmeasured until a benchmark session runs.
+
+## ADR-012: Allow-by-default privacy filter in the shared HTTP client
+
+**Decision.** A tiny in-process filter (`crates/core/src/privacy.rs`) classifies
+URLs UltraTube itself fetches: exact-or-subdomain match against a fixed,
+hand-maintained list of seven verified tracking/advertising hosts
+(doubleclick.net, googlesyndication.com, google-analytics.com,
+analytics.google.com, googletagmanager.com, adservice.google.com,
+ads.youtube.com). Everything else is allowed — including all essential API,
+thumbnail, and media hosts. The filter lives inside the shared reqwest client
+(`Client::download_bytes`), is enabled by default
+(`ULTRATUBE_PRIVACY_FILTER=off` opt-out), and keeps a session-only blocked
+counter that is never persisted or shown yet.
+
+**Why.** `docs/ad-block.md` P1 requires lightweight in-client filtering with
+no proxy, no background daemon, no regex engine, and no new dependencies. The
+blocklist covers hosts that can only ever appear as tracking endpoints in
+discovered URLs; shared media delivery hosts are deliberately excluded so
+playback and thumbnails can never be broken (§2.2/§3.1).
+
+**Consequences.** The filter does not and cannot block YouTube in-stream
+advertisements: those are part of the media stream handled by libmpv/yt-dlp,
+which the filter deliberately does not touch, and no ad-blocking claim is
+made anywhere (`docs/compliance.md`). Blocked requests fail with a generic
+error (URL never echoed into logs). Settings UI + visible counter are P2,
+pending the Settings page.

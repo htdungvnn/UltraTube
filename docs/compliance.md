@@ -17,8 +17,9 @@ status table in `README.md` and the ADR statuses.
   channels.list / videoCategories.list = 1 unit) and enforced against a
   configurable limit; a UI display of remaining quota is *(planned)*.
 - Caching/retention: only thumbnails (public CDN images) are cached on disk,
-  in a bounded cache; an in-app clear control is *(planned)* with the Settings
-  page. Metadata is held in memory only.
+  in a bounded cache the user can clear from Settings. Discovered metadata is
+  held in memory; local watch/favorite metadata lives in the user-clearable
+  SQLite database.
 
 ## YouTube playback (non-official, optional)
 
@@ -87,9 +88,10 @@ status table in `README.md` and the ADR statuses.
 
 ## Personalization and local data (accountless experience)
 
-*(Planned — the personalization spec is not implemented yet; the rules below
-bind its implementation. Today the app persists only settings (API key,
-region) in SQLite plus the bounded thumbnail cache.)*
+*(Phase-2 note, 2026-12: history/favorites are now recorded in SQLite v2 and
+clearable from the History/Favorites tabs and the Settings page. The
+recommendation engine itself remains planned — the rules below still bind
+it.)*
 
 - UltraTube requires no Google account and has no cloud backend. All
   personalization is computed on-device from local data (rule-based ranking,
@@ -101,10 +103,11 @@ region) in SQLite plus the bounded thumbnail cache.)*
 - What is never stored or transmitted: resolved stream URLs, cookies,
   authentication tokens, any behavioral profile outside this device, any
   telemetry. There is no analytics service.
-- Planned user controls (Settings): disable personalization, disable
-  watch-history recording, disable search-history recording, reset the
-  recommendation profile, clear watch history, clear favorites, clear the
-  thumbnail cache, and clear all local data in one action.
+- User controls today (Settings + tabs): clear watch history, clear
+  favorites, clear the thumbnail cache, toggle the privacy filter, and
+  disable the diagnostics sampler. *(Planned with the recommendation engine:*
+  disable personalization, disable watch-history recording, disable
+  search-history recording, reset the recommendation profile.*)
 - Transparency: recommendations come only from local watch/favorite/feedback
   signals applied to the discovery results the app already fetched. External
   discovery and playback requests still reveal network information (IP

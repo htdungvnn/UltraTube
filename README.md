@@ -15,7 +15,10 @@ Ultra-lightweight, open-source YouTube **discovery** and native **media playback
 | Optional yt-dlp resolver for public YouTube videos | **implemented** (non-official; used whenever a public YouTube video is played — no in-app toggle yet) |
 | Bounded thumbnail cache + debounced, cancellable requests | **implemented** |
 | Settings persistence (SQLite) | **implemented** |
-| Watch history / favorites | planned (spec: `docs/implement_v1.0.md` §6) |
+| Settings page (privacy toggle + blocked counter, quota display, cache clear, performance mode, diagnostics) | **implemented** |
+| Performance modes (Performance / Balanced / Ultra Eco static budgets) | **implemented** (live cache cap + prefetch concurrency, persisted) |
+| Diagnostics (opt-in RSS sampling, decode path) | **implemented** (RSS on Linux; macOS/Windows labeled unavailable until validated) |
+| Watch history / favorites | **implemented** (SQLite v2 migration, star toggle in player, clear controls) |
 | Local personalized Explore / SponsorBlock / performance modes | planned (spec: `docs/personalization_v1.0.md`, `docs/competitive_design_v1.0.md`) |
 | macOS / Windows packaging & native-surface validation | CI builds; on-device verification pending |
 

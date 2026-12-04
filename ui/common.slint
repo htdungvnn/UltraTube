@@ -1,4 +1,4 @@
-export enum Page { home, player }
+export enum Page { home, player, settings, subscriptions, playlists }
 
 export struct VideoItem {
     video-id: string,
@@ -11,17 +11,76 @@ export struct VideoItem {
     thumbnail: image,
 }
 
+/// One subscribed channel (account area, login spec PART 3.2).
+export struct ChannelItem {
+    channel-id: string,
+    title: string,
+    thumbnail-url: string,
+    thumbnail: image,
+}
+
+/// One user-owned playlist (login spec PART 3.3).
+export struct PlaylistItem {
+    playlist-id: string,
+    title: string,
+    count: string,
+    thumbnail-url: string,
+    thumbnail: image,
+}
+
+/// One row of the responsive browse grid: a chunk of the flat video list.
+export struct VideoRow {
+    items: [VideoItem],
+}
+
 export struct PageState {
     loading: bool,
     error: string,
 }
 
+// Design tokens from docs/ui-ux.md (section 2.2, 3.1-3.3).
 export global Theme {
-    in-out property <color> bg: #0f1115;
-    in-out property <color> surface: #12151b;
-    in-out property <color> card: #171b23;
-    in-out property <color> text: #e8eaf0;
-    in-out property <color> text-dim: #9aa0ae;
-    in-out property <color> accent: #6482ff;
-    in-out property <color> error: #ff6b6b;
+    // Background
+    in-out property <color> bg: #101820;
+    in-out property <color> surface: #16232D;
+    in-out property <color> elevated: #1D2C36;
+    in-out property <color> hover: #253742;
+
+    // Accent (turquoise - interaction, selection, playback state)
+    in-out property <color> accent: #2DE2C5;
+    in-out property <color> accent-hover: #55EBD4;
+    in-out property <color> accent-pressed: #1BBFA6;
+    in-out property <color> on-accent: #101820;
+
+    // Text
+    in-out property <color> text: #FFFFFF;
+    in-out property <color> text-secondary: #A8B7C2;
+    in-out property <color> text-muted: #718491;
+
+    // Borders and status
+    in-out property <color> border: #2A3A44;
+    in-out property <color> warning: #F5B942;
+    in-out property <color> error: #FF6B6B;
+
+    // Type scale
+    in-out property <length> fs-title: 24px;
+    in-out property <length> fs-heading: 20px;
+    in-out property <length> fs-card: 14px;
+    in-out property <length> fs-body: 14px;
+    in-out property <length> fs-secondary: 12px;
+    in-out property <length> fs-caption: 11px;
+
+    // Spacing (8px system)
+    in-out property <length> space-xs: 4px;
+    in-out property <length> space-sm: 8px;
+    in-out property <length> space-md: 12px;
+    in-out property <length> space-lg: 16px;
+    in-out property <length> space-xl: 24px;
+    in-out property <length> space-xxl: 32px;
+
+    // Border radius
+    in-out property <length> radius-sm: 6px;
+    in-out property <length> radius-md: 10px;
+    in-out property <length> radius-lg: 14px;
+    in-out property <length> radius-pill: 999px;
 }

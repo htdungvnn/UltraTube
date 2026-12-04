@@ -1,14 +1,19 @@
-import { Button, Slider } from "std-widgets.slint";
+import { Slider } from "std-widgets.slint";
 import { Theme } from "../common.slint";
+import { Icon, IconButton, IconKind } from "../icons.slint";
 
+// Player controls (spec sections 8 and 10). Video mode: one compact row.
+// Music mode: centered seek, transport (prev / play / next) and a volume +
+// repeat row. Every interaction reports `interacted` so the shell can keep
+// controls visible while the user is engaging with them.
 export component PlayerControls inherits Rectangle {
+    in property <bool> music: false;
     in property <bool> playing;
     in property <float> position;
     in property <float> duration;
     in property <float> volume;
     in property <string> position-text;
     in property <string> duration-text;
-    in property <bool> music;
     in property <bool> has-next;
     in property <bool> has-prev;
     in property <int> repeat;
@@ -19,69 +24,240 @@ export component PlayerControls inherits Rectangle {
     callback next-track();
     callback previous-track();
     callback cycle-repeat();
+    callback interacted();
 
-    height: 54px;
+    height: root.music ? 148px : 56px;
     background: Theme.surface;
 
-    HorizontalLayout {
-        padding: 8px;
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 10px;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.border;
+    }
 
-        Button {
-            text: root.playing ? "Pause" : "Play";
-            clicked => { root.play-pause(); }
+    if !root.music: HorizontalLayout {
+        padding: Theme.space-sm;
+        padding-left: Theme.space-md;
+        padding-right: Theme.space-md;
+        spacing: Theme.space-md;
+
+        IconButton {
+            icon: root.playing ? IconKind.pause : IconKind.play;
+            icon-color: Theme.text;
+            clicked => {
+                root.interacted();
+                root.play-pause();
+            }
         }
-        Button {
-            text: "⏮";
-            visible: root.music;
-            enabled: root.has-prev;
-            clicked => { root.previous-track(); }
-        }
-        Button {
-            text: "⏭";
-            visible: root.music;
-            enabled: root.has-next;
-            clicked => { root.next-track(); }
-        }
-        Button {
-            text: root.repeat == 1 ? "Repeat: One" : (root.repeat == 2 ? "Repeat: All" : "Repeat: Off");
-            visible: root.music;
-            clicked => { root.cycle-repeat(); }
-        }
-        Button {
-            text: "-10s";
-            clicked => { root.seek(root.position - 10.0 < 0.0 ? 0.0 : root.position - 10.0); }
-        }
-        Button {
-            text: "+10s";
-            clicked => { root.seek(root.position + 10.0); }
+        Text {
+            text: root.position-text;
+            color: Theme.text-secondary;
+            font-size: Theme.fs-caption;
+            vertical-alignment: center;
+            min-width: 40px;
         }
         Slider {
-            horizontal-stretch: 2;
+            horizontal-stretch: 1;
             minimum: 0;
             maximum: root.duration > 0.0 ? root.duration : 1.0;
             value: root.position;
-            changed(value) => { root.seek(value); }
+            released(value) => {
+                root.interacted();
+                root.seek(value);
+            }
         }
         Text {
-            text: root.position-text + " / " + root.duration-text;
-            color: Theme.text-dim;
-            font-size: 11px;
+            text: root.duration-text;
+            color: Theme.text-secondary;
+            font-size: Theme.fs-caption;
             vertical-alignment: center;
+            min-width: 40px;
+        }
+        IconButton {
+            icon: IconKind.volume;
+            icon-color: Theme.text-secondary;
+            clicked => {
+                root.interacted();
+            }
         }
         Slider {
-            width: 110px;
+            width: 100px;
             minimum: 0;
             maximum: 1.0;
             value: root.volume;
-            changed(value) => { root.volume-changed(value); }
+            changed(value) => {
+                root.volume-changed(value);
+            }
+            released(value) => {
+                root.interacted();
+                root.volume-changed(value);
+            }
         }
-        Button {
-            text: "Fullscreen";
-            visible: !root.music;
-            clicked => { root.toggle-fullscreen(); }
+        IconButton {
+            icon: IconKind.fullscreen;
+            icon-color: Theme.text;
+            clicked => {
+                root.interacted();
+                root.toggle-fullscreen();
+            }
+        }
+    }
+
+    if root.music: VerticalLayout {
+        padding-top: Theme.space-sm;
+        padding-bottom: Theme.space-md;
+        padding-left: Theme.space-xl;
+        padding-right: Theme.space-xl;
+        spacing: Theme.space-xs;
+
+        HorizontalLayout {
+            spacing: Theme.space-md;
+
+            Text {
+                text: root.position-text;
+                color: Theme.text-secondary;
+                font-size: Theme.fs-caption;
+                vertical-alignment: center;
+                min-width: 40px;
+            }
+            Slider {
+                horizontal-stretch: 1;
+                minimum: 0;
+                maximum: root.duration > 0.0 ? root.duration : 1.0;
+                value: root.position;
+                released(value) => {
+                    root.interacted();
+                    root.seek(value);
+                }
+            }
+            Text {
+                text: root.duration-text;
+                color: Theme.text-secondary;
+                font-size: Theme.fs-caption;
+                vertical-alignment: center;
+                min-width: 40px;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: Theme.space-xl;
+            padding-top: Theme.space-xs;
+
+            IconButton {
+                icon: IconKind.prev;
+                size: 44px;
+                icon-color: Theme.text;
+                enabled: root.has-prev;
+                clicked => {
+                    root.interacted();
+                    root.previous-track();
+                }
+            }
+            Rectangle {
+                width: 48px;
+                height: 48px;
+                border-radius: Theme.radius-pill;
+                background: ta.pressed ? Theme.accent-pressed
+                    : (ta.has-hover ? Theme.accent-hover : Theme.accent);
+
+                ta := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => {
+                        root.interacted();
+                        root.play-pause();
+                    }
+                }
+                Icon {
+                    kind: root.playing ? IconKind.pause : IconKind.play;
+                    icon-color: Theme.on-accent;
+                    width: 22px;
+                    height: 22px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
+                animate background {
+                    duration: 60ms;
+                }
+            }
+            IconButton {
+                icon: IconKind.next;
+                size: 44px;
+                icon-color: Theme.text;
+                enabled: root.has-next;
+                clicked => {
+                    root.interacted();
+                    root.next-track();
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: Theme.space-md;
+            padding-top: Theme.space-xs;
+
+            Icon {
+                kind: IconKind.volume;
+                icon-color: Theme.text-secondary;
+                width: 18px;
+                height: 18px;
+                y: (parent.height - self.height) / 2;
+            }
+            Slider {
+                width: 140px;
+                minimum: 0;
+                maximum: 1.0;
+                value: root.volume;
+                changed(value) => {
+                    root.volume-changed(value);
+                }
+                released(value) => {
+                    root.interacted();
+                    root.volume-changed(value);
+                }
+            }
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: Theme.radius-sm;
+                background: repeat-ta.has-hover ? Theme.hover : transparent;
+
+                repeat-ta := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => {
+                        root.interacted();
+                        root.cycle-repeat();
+                    }
+                }
+                Icon {
+                    kind: IconKind.repeat;
+                    icon-color: root.repeat > 0 ? Theme.accent : Theme.text-secondary;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
+                // Repeat-one marker (state not communicated by color alone).
+                Rectangle {
+                    x: parent.width - self.width - 6px;
+                    y: parent.height - self.height - 4px;
+                    width: 14px;
+                    height: 14px;
+                    border-radius: Theme.radius-pill;
+                    background: Theme.accent;
+                    visible: root.repeat == 1;
+
+                    Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: "1";
+                        color: Theme.on-accent;
+                        font-size: 9px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
         }
     }
 }

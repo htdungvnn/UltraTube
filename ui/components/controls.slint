@@ -1,0 +1,99 @@
+import { Theme } from "../common.slint";
+
+component ModeTab inherits Rectangle {
+    in property <int> index;
+    in property <int> active;
+    in property <string> label;
+    callback selected(int);
+
+    width: 104px;
+    border-radius: Theme.radius-pill;
+    background: root.index == root.active ? Theme.accent : transparent;
+
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.selected(root.index);
+        }
+    }
+
+    Text {
+        text: root.label;
+        color: root.index == root.active ? Theme.on-accent : Theme.text-secondary;
+        font-size: Theme.fs-secondary;
+        font-weight: root.index == root.active ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    animate background {
+        duration: 80ms;
+    }
+}
+
+// Videos | Music segmented switch - the only primary navigation on Home
+// (spec sections 4, 6, 9). Turquoise marks the active mode.
+export component ModeSwitch inherits Rectangle {
+    in property <int> active;
+    callback selected(int);
+
+    height: 36px;
+    border-radius: Theme.radius-pill;
+    background: Theme.elevated;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+
+        ModeTab {
+            index: 0;
+            label: "Videos";
+            active: root.active;
+            selected(i) => {
+                root.selected(i);
+            }
+        }
+        ModeTab {
+            index: 1;
+            label: "Music";
+            active: root.active;
+            selected(i) => {
+                root.selected(i);
+            }
+        }
+    }
+}
+
+// Secondary text button (History, Favorites, row actions).
+export component GhostButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    height: 32px;
+    width: label-text.preferred-width + 20px;
+    border-radius: Theme.radius-sm;
+    background: root.enabled && ta.has-hover ? Theme.hover : (root.enabled && ta.pressed ? Theme.elevated : transparent);
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    label-text := Text {
+        text: root.label;
+        color: root.enabled ? Theme.text-secondary : Theme.text-muted;
+        font-size: Theme.fs-secondary;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    animate background {
+        duration: 60ms;
+    }
+}
