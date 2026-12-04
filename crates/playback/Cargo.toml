@@ -11,5 +11,8 @@ native-playback = []
 
 [dependencies]
 ultratube-core = { workspace = true }
+ultratube-resolver = { workspace = true }
 tracing = { workspace = true }
-serde = { workspace = true }
+
+[build-dependencies]
+pkg-config = "0.3"

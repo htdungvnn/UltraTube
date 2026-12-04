@@ -89,7 +89,8 @@ export component VideoCard inherits Rectangle {
                 text: root.item.favorite ? "★" : "☆";
                 color: root.item.favorite ? #ffd75e : Theme.text-dim;
                 font-size: 17px;
-                anchors.center-in: parent;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
             }
         }
 
@@ -105,7 +106,8 @@ export component VideoCard inherits Rectangle {
                 text: "✕";
                 color: Theme.text-dim;
                 font-size: 15px;
-                anchors.center-in: parent;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
             }
         }
     }

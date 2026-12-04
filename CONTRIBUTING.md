@@ -35,9 +35,10 @@ measurements. The following is the status of each platform-specific piece:
 | Workspace build, tests, CI | verified | CI | CI |
 | Slint native UI | compiles, not displayed headless | builds | builds |
 | YouTube Data API v3 (search/explore/metadata) | implemented, unit-tested against fixtures | same | same |
-| Loopback official-embed server | implemented + tested | same | same |
-| WKWebView / WebView2 embedding | n/a | integration pending (playback phase) | integration pending (playback phase) |
-| libmpv native playback (feature `native-playback`) | compiles only with feature + system libmpv | verify on target | verify on target |
+| Resolver (local files, authorized https URLs) | implemented + tested | same | same |
+| yt-dlp adapter (optional, non-official) | implemented; availability probe + typed failures tested | same | same |
+| libmpv FFI wrapper (feature `native-playback`) | compiles + links against libmpv-dev; playback not displayed headless | verify on target | verify on target |
+| Native video surface (`wid` embedding) | n/a (headless) | Phase 0 validation pending | Phase 0 validation pending |
 
 If you cannot test a platform, keep CI configured for it, document the
 unverified behavior here, and do not claim it works.

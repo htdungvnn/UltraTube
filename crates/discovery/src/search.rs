@@ -1,6 +1,6 @@
 use serde::Deserialize;
-use ultratube_core::models::{Page, Video};
 use ultratube_core::Result;
+use ultratube_core::models::{Page, Video};
 
 use crate::client::Client;
 use crate::metadata::videos_details;
@@ -32,7 +32,7 @@ pub async fn search_videos(client: &Client, params: &SearchParams) -> Result<Pag
     let mut q: Vec<(&str, String)> = vec![
         ("part", "snippet".into()),
         ("type", "video".into()),
-        ("maxResults", params.max_results.max(1).min(50).to_string()),
+        ("maxResults", params.max_results.clamp(1, 50).to_string()),
         ("q", query.to_string()),
         ("safeSearch", "moderate".into()),
     ];
@@ -47,7 +47,11 @@ pub async fn search_videos(client: &Client, params: &SearchParams) -> Result<Pag
     }
     let resp: SearchResponse = client.get_json("search", &q, 100).await?;
     let next_page_token = resp.next_page_token;
-    let ids: Vec<String> = resp.items.iter().filter_map(|i| i.id.video_id.clone()).collect();
+    let ids: Vec<String> = resp
+        .items
+        .iter()
+        .filter_map(|i| i.id.video_id.clone())
+        .collect();
     let mut details = match videos_details(client, &ids).await {
         Ok(d) => d,
         Err(e) => {
@@ -72,7 +76,10 @@ pub async fn search_videos(client: &Client, params: &SearchParams) -> Result<Pag
             Some(merge_search_item(base, item))
         })
         .collect();
-    Ok(Page { items, next_page_token })
+    Ok(Page {
+        items,
+        next_page_token,
+    })
 }
 
 fn merge_search_item(mut base: Video, item: &SearchItem) -> Video {
@@ -137,16 +144,16 @@ impl Snippet {
 #[derive(Deserialize, Default)]
 pub(crate) struct Thumbnails {
     #[serde(rename = "high", default)]
-    high: Option<Thumb>,
+    pub(crate) high: Option<Thumb>,
     #[serde(rename = "medium", default)]
-    medium: Option<Thumb>,
+    pub(crate) medium: Option<Thumb>,
     #[serde(rename = "default", default)]
-    def: Option<Thumb>,
+    pub(crate) def: Option<Thumb>,
 }
 
 #[derive(Deserialize)]
 pub(crate) struct Thumb {
-    url: String,
+    pub(crate) url: String,
 }
 
 #[derive(Deserialize)]
@@ -163,18 +170,20 @@ pub(crate) struct VideoItemResponse {
 
 impl VideoItemResponse {
     pub(crate) fn into_video(self) -> Video {
+        let thumbnail_url = self.snippet.thumbnail_url();
+        let published_at = self.snippet.published_at;
         Video {
             id: self.id,
             title: self.snippet.title.unwrap_or_default(),
             channel_id: self.snippet.channel_id.unwrap_or_default(),
             channel_title: self.snippet.channel_title.unwrap_or_default(),
-            published_at: self.snippet.published_at,
-            thumbnail_url: self.snippet.thumbnail_url(),
+            thumbnail_url,
+            published_at: published_at.clone(),
             duration_secs: crate::client::parse_iso8601_duration(
                 self.content_details.duration.as_deref().unwrap_or(""),
             ),
             view_count: self.statistics.view_count.and_then(|v| v.parse().ok()),
-            live: self.snippet.published_at.is_none(),
+            live: published_at.is_none(),
         }
     }
 }
@@ -218,8 +227,13 @@ mod tests {
         assert_eq!(resp.next_page_token.as_deref(), Some("CAUQAA"));
         assert_eq!(resp.items.len(), 2);
         assert_eq!(resp.items[0].id.video_id.as_deref(), Some("dQw4w9WgXcQ"));
-        assert!(validate_video_id(resp.items[0].id.video_id.as_deref().unwrap()));
-        assert_eq!(resp.items[0].snippet.thumbnail_url().as_deref(), Some("https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg"));
+        assert!(validate_video_id(
+            resp.items[0].id.video_id.as_deref().unwrap()
+        ));
+        assert_eq!(
+            resp.items[0].snippet.thumbnail_url().as_deref(),
+            Some("https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg")
+        );
         let merged = merge_search_item(Video::default(), &resp.items[0]);
         assert_eq!(merged.title, "Sample Video");
         assert_eq!(merged.channel_title, "Sample Channel");

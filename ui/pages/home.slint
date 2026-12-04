@@ -53,7 +53,8 @@ export component HomePage inherits Rectangle {
                 text: "Loading…";
                 color: Theme.text-dim;
                 font-size: 14px;
-                anchors.center-in: parent;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
             }
             if root.page-state.error != "": Text {
                 text: root.page-state.error;
@@ -61,13 +62,15 @@ export component HomePage inherits Rectangle {
                 font-size: 13px;
                 wrap: word-wrap;
                 width: parent.width - 48px;
-                anchors.center-in: parent;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
             }
             if root.page-state.error == "" && !root.page-state.loading && root.videos.length == 0: Text {
                 text: "No videos yet";
                 color: Theme.text-dim;
                 font-size: 14px;
-                anchors.center-in: parent;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
             }
 
             ListView {

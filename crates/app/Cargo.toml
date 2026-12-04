@@ -4,7 +4,11 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Ultra-lightweight YouTube desktop client built with Rust and Slint"
+description = "Ultra-lightweight YouTube discovery and native media playback desktop client"
+
+[features]
+default = []
+native-playback = ["ultratube-playback/native-playback"]
 
 [[bin]]
 name = "ultratube"
@@ -12,7 +16,8 @@ path = "src/main.rs"
 
 [dependencies]
 ultratube-core = { workspace = true }
-ultratube-youtube = { workspace = true }
+ultratube-discovery = { workspace = true }
+ultratube-resolver = { workspace = true }
 ultratube-playback = { workspace = true }
 ultratube-platform = { workspace = true }
 ultratube-storage = { workspace = true }

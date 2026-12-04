@@ -26,9 +26,17 @@ pub struct BoundedDiskCache {
 impl BoundedDiskCache {
     pub fn open(dir: PathBuf, max_bytes: u64) -> Result<Self> {
         std::fs::create_dir_all(&dir)?;
-        let mut state = State { entries: HashMap::new(), total: 0, seq: 0 };
+        let mut state = State {
+            entries: HashMap::new(),
+            total: 0,
+            seq: 0,
+        };
         load_existing(&dir, &mut state, max_bytes);
-        Ok(Self { dir, max_bytes, state: Mutex::new(state) })
+        Ok(Self {
+            dir,
+            max_bytes,
+            state: Mutex::new(state),
+        })
     }
 
     pub fn dir(&self) -> &std::path::Path {
@@ -44,18 +52,25 @@ impl BoundedDiskCache {
     }
 
     pub fn get(&self, key: &str) -> Option<PathBuf> {
-        let mut state = self.state.lock().ok()?;
-        let entry = state.entries.get_mut(key)?;
-        if !entry.path.exists() {
+        let mut guard = self.state.lock().ok()?;
+        let state = &mut *guard;
+        let found = {
+            let entry = state.entries.get_mut(key)?;
+            if entry.path.exists() {
+                let seq = state.seq + 1;
+                state.seq = seq;
+                entry.seq = seq;
+                Some(entry.path.clone())
+            } else {
+                None
+            }
+        };
+        if found.is_none()
+            && let Some(entry) = state.entries.remove(key)
+        {
             state.total = state.total.saturating_sub(entry.size);
-            let path = entry.path.clone();
-            let key = entry.key.clone();
-            state.entries.remove(&key);
-            return None;
         }
-        state.seq += 1;
-        entry.seq = state.seq;
-        Some(entry.path.clone())
+        found
     }
 
     pub fn put(&self, key: &str, bytes: &[u8]) -> Result<Option<PathBuf>> {
@@ -66,23 +81,30 @@ impl BoundedDiskCache {
         let tmp = self.dir.join(format!("{}.tmp", key));
         std::fs::write(&tmp, bytes)?;
         std::fs::rename(&tmp, &path)?;
-        let mut state = self
+        let mut guard = self
             .state
             .lock()
             .map_err(|_| ultratube_core::Error::Storage("thumbnail cache lock poisoned".into()))?;
+        let state = &mut *guard;
         if let Some(old) = state.entries.get(key) {
             if old.path != path {
                 let _ = std::fs::remove_file(&old.path);
             }
             state.total = state.total.saturating_sub(old.size);
         }
-        state.seq += 1;
+        let seq = state.seq + 1;
+        state.seq = seq;
         state.entries.insert(
             key.to_string(),
-            Entry { key: key.to_string(), path: path.clone(), size: bytes.len() as u64, seq: state.seq },
+            Entry {
+                key: key.to_string(),
+                path: path.clone(),
+                size: bytes.len() as u64,
+                seq,
+            },
         );
         state.total += bytes.len() as u64;
-        evict(&mut state, self.max_bytes);
+        evict(state, self.max_bytes);
         Ok(Some(path))
     }
 
@@ -140,9 +162,15 @@ fn load_existing(dir: &std::path::Path, state: &mut State, max_bytes: u64) {
                 .and_then(|s| s.to_str())
                 .unwrap_or_default()
                 .to_string();
-            state
-                .entries
-                .insert(key.clone(), Entry { key, path: path.clone(), size, seq: state.seq });
+            state.entries.insert(
+                key.clone(),
+                Entry {
+                    key,
+                    path: path.clone(),
+                    size,
+                    seq: state.seq,
+                },
+            );
             state.total += size;
         } else {
             let _ = std::fs::remove_file(&path);
@@ -175,7 +203,10 @@ mod tests {
     use super::*;
 
     fn tmpdir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("ultratube-cache-test-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "ultratube-cache-test-{name}-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
@@ -185,7 +216,10 @@ mod tests {
         let dir = tmpdir("roundtrip");
         let cache = BoundedDiskCache::open(dir.clone(), 1024 * 1024).expect("open");
         let key = cache_key("https://i.ytimg.com/vi/abc/mqdefault.jpg");
-        let path = cache.put(&key, b"hello-thumbnail").expect("put").expect("stored");
+        let path = cache
+            .put(&key, b"hello-thumbnail")
+            .expect("put")
+            .expect("stored");
         assert!(path.exists());
         assert_eq!(cache.get(&key), Some(path));
         assert_eq!(cache.total_bytes(), 15);
@@ -217,7 +251,12 @@ mod tests {
     fn rejects_entries_over_capacity() {
         let dir = tmpdir("over");
         let cache = BoundedDiskCache::open(dir.clone(), 10).expect("open");
-        assert!(cache.put(&cache_key("big"), &[0u8; 11]).expect("put").is_none());
+        assert!(
+            cache
+                .put(&cache_key("big"), &[0u8; 11])
+                .expect("put")
+                .is_none()
+        );
         assert_eq!(cache.total_bytes(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }

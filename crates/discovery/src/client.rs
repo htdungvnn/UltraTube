@@ -1,9 +1,9 @@
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use serde::de::DeserializeOwned;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use ultratube_core::{Error, Result};
 
 pub const API_BASE: &str = "https://www.googleapis.com/youtube/v3";
@@ -48,7 +48,12 @@ impl QuotaTracker {
     fn roll_if_needed(&self) {
         let today = current_day();
         let stored = self.day.load(Ordering::Relaxed);
-        if stored != today && self.day.compare_exchange(stored, today, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+        if stored != today
+            && self
+                .day
+                .compare_exchange(stored, today, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+        {
             self.used.store(0, Ordering::Relaxed);
         }
     }
@@ -95,11 +100,19 @@ impl Client {
     }
 
     pub fn api_key(&self) -> Option<String> {
-        self.inner.api_key.read().expect("api key lock poisoned").clone()
+        self.inner
+            .api_key
+            .read()
+            .expect("api key lock poisoned")
+            .clone()
     }
 
     pub fn has_api_key(&self) -> bool {
-        self.inner.api_key.read().expect("api key lock poisoned").is_some()
+        self.inner
+            .api_key
+            .read()
+            .expect("api key lock poisoned")
+            .is_some()
     }
 
     pub fn quota(&self) -> &QuotaTracker {
@@ -148,16 +161,19 @@ impl Client {
         let status = resp.status();
         let body = resp.bytes().await.map_err(map_http_err)?;
         if !status.is_success() {
-            if let Some(reason) = api_error_reason(&body) {
-                if matches!(reason.as_str(), "quotaExceeded" | "dailyLimitExceeded") {
-                    return Err(Error::QuotaExceeded);
-                }
+            if let Some(reason) = api_error_reason(&body)
+                && matches!(reason.as_str(), "quotaExceeded" | "dailyLimitExceeded")
+            {
+                return Err(Error::QuotaExceeded);
             }
             let message = serde_json::from_slice::<ApiEnvelope>(&body)
                 .ok()
                 .and_then(|e| e.error.message)
                 .unwrap_or_else(|| format!("HTTP {status}"));
-            return Err(Error::YouTubeApi { status: status.as_u16(), message });
+            return Err(Error::YouTubeApi {
+                status: status.as_u16(),
+                message,
+            });
         }
         self.quota().spend(cost);
         serde_json::from_slice(&body).map_err(|e| Error::Data(e.to_string()))
@@ -165,13 +181,20 @@ impl Client {
 }
 
 fn map_http_err(e: reqwest::Error) -> Error {
-    let scrubbed = if e.url().is_some() { e.without_url() } else { e };
+    let scrubbed = if e.url().is_some() {
+        e.without_url()
+    } else {
+        e
+    };
     Error::Http(scrubbed.to_string())
 }
 
 fn api_error_reason(body: &[u8]) -> Option<String> {
     let env: ApiEnvelope = serde_json::from_slice(body).ok()?;
-    env.error.errors.and_then(|list| list.into_iter().next()).map(|e| e.reason)
+    env.error
+        .errors
+        .and_then(|list| list.into_iter().next())
+        .map(|e| e.reason)
 }
 
 #[derive(Deserialize)]
@@ -206,11 +229,16 @@ pub fn parse_iso8601_duration(input: &str) -> Option<u64> {
             'W' | 'Y' | 'M' | 'D' | 'H' | 'S' => return None,
             _ => return None,
         }
-        if !matches!(ch, '0'..='9') {
+        if !ch.is_ascii_digit() {
             num.clear();
         }
     }
-    if num.is_empty() && total == 0 && !rest.contains('T') && !input.ends_with('S') && !input.ends_with('D') {
+    if num.is_empty()
+        && total == 0
+        && !rest.contains('T')
+        && !input.ends_with('S')
+        && !input.ends_with('D')
+    {
         return None;
     }
     Some(total)

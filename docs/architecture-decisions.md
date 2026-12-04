@@ -1,0 +1,104 @@
+# Architecture Decision Records
+
+Status: living document. Each entry records the decision, the reason, and the
+consequences observed so far.
+
+## ADR-001: Zero-WebView playback architecture
+
+**Decision.** The application contains no WebView of any kind: no WKWebView,
+no WebView2, no browser engine, no iframe, no Electron, no Node.js runtime.
+All playback goes through libmpv rendering into a native surface.
+
+**Why.** WebViews dominate memory and startup cost. The README-era design
+(official YouTube IFrame embed in a WebView) was superseded by
+`docs/implement_v1.0.md`, which forbids WebView outright.
+
+**Consequences.** YouTube playback can no longer use the official embedded
+player. Metadata/discovery still comes from YouTube Data API v3; playable
+sources require either local files, authorized direct URLs, or the optional
+non-official `yt-dlp` adapter (ADR-003). The former loopback embed server and
+platform WebView adapters were removed from the codebase.
+
+## ADR-002: libmpv as the only playback engine
+
+**Decision.** One lazily-created libmpv instance serves the whole app
+("single active player"). Hardware decoding is requested with `hwdec=auto-safe`
+(VideoToolbox on macOS, D3D11VA on Windows) with automatic software fallback.
+Player state reaches the UI exclusively through mpv property events
+(`time-pos`, `duration`, `pause`, `hwdec-current`) on a dedicated event thread,
+forwarded to the Slint event loop via `invoke_from_event_loop`. No polling.
+
+**Why.** mpv/FFmpeg provide battle-tested demuxing, decoding, and rendering;
+writing our own decoder would be overengineering. Event-driven properties keep
+idle CPU near zero.
+
+**Consequences.** The mpv FFI is hand-written (`crates/playback/src/mpv.rs`)
+to avoid a stale binding dependency; it links against system libmpv only when
+the `native-playback` feature is enabled. Surface integration (`wid` child
+window) and hardware-decode behavior are **verified only on target platforms**
+(macOS/Windows) and recorded as unverified elsewhere; the Linux CI host is
+headless.
+
+## ADR-003: Resolver interface with an optional, isolated yt-dlp adapter
+
+**Decision.** Playback sources are modeled as `MediaSource`:
+`LocalFile`, `AuthorizedUrl` (https only), or `YouTubeVideoId`. The
+`SourceResolver` trait converts a source into a `ResolvedSource`. Two
+implementations exist:
+
+- `LocalResolver` — user-selected files and https direct URLs.
+- `YtDlpResolver` — optional, non-official. Invokes the `yt-dlp` binary as an
+  argument-array subprocess (never shell interpolation), with a fixed program
+  name (optionally overridden via `ULTRATUBE_YTDLP_BIN`), a 20 s timeout, a
+  bounded 8 MB stdout / 64 KB stderr read, `kill_on_drop` so cancellation and
+  timeouts terminate the subprocess, and typed failure classification
+  (private / age-restricted / DRM / geo-blocked / unavailable).
+
+**Why.** YouTube Data API v3 returns metadata only. Rather than scattering
+resolution logic, it stays behind an interface with graceful degradation:
+when yt-dlp is absent, disabled, or fails, the user gets a typed error and
+local/authorized playback keeps working.
+
+**Consequences.** yt-dlp is a non-official resolver that may break or conflict
+with YouTube's Terms of Service; this is disclosed in the UI (Settings toggle)
+and in `docs/compliance.md`. Resolved URLs live in memory only, are never
+logged, and are never persisted to history. DRM-protected content fails with
+an explicit message; DRM is never bypassed.
+
+## ADR-004: Bounded resources everywhere
+
+**Decision.** Thumbnail cache is a bounded on-disk LRU (default 256 MB) with
+file eviction; concurrent thumbnail downloads are capped by a semaphore
+(default 4); the HTTP client is a single shared reqwest instance with
+timeouts; search results are debounced (300 ms) and stale requests are
+cancelled through a oneshot token; the tokio runtime has exactly 2 worker
+threads; per-list models hold at most ~200 rows in memory.
+
+**Why.** The product's first priority is measured performance and bounded
+memory; unbounded caches and background work are the usual desktop-app
+memory leaks.
+
+## ADR-005: Slint UI with thread-local model slots
+
+**Decision.** The Slint UI owns four list models (home/explore, search,
+history, favorites) stored in `Rc<VecModel>` behind thread-locals. Background
+tasks return `Send` data through `invoke_from_event_loop` and mutate the
+models on the UI thread. Per-row thumbnail updates use `set_row_data` so
+updates do not reset list scroll positions.
+
+**Why.** Slint models are not `Send`; the thread-local slot pattern is the
+documented way to bridge async results into the UI without exposing the whole
+app state to background threads.
+
+## ADR-006: Crate layout
+
+**Decision.** Crates: `app` (binary, UI bindings), `core` (models, config,
+errors), `discovery` (YouTube Data API v3), `resolver` (source resolution),
+`playback` (libmpv wrapper), `platform` (native surface adapters),
+`storage` (SQLite + bounded cache). The earlier `youtube` crate was renamed to
+`discovery` to make the metadata-only scope explicit.
+
+**Why.** Spec section 4 mandates this layout while keeping boundaries
+pragmatic ("merge tiny crates if complexity exceeds their value") — none of
+these crates is tiny enough to merge without losing the resolver/playback
+seams that matter for testing.

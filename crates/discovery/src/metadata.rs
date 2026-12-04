@@ -6,7 +6,10 @@ use crate::search::VideoItemResponse;
 
 pub async fn video(client: &Client, id: &str) -> Result<Video> {
     let items = videos_details(client, std::slice::from_ref(&id.to_string())).await?;
-    items.into_iter().next().ok_or(ultratube_core::Error::NotFound)
+    items
+        .into_iter()
+        .next()
+        .ok_or_else(|| ultratube_core::Error::YouTubeApi { status: 404, message: "video not found".into() })
 }
 
 pub async fn channel(client: &Client, id: &str) -> Result<Channel> {
@@ -18,13 +21,16 @@ pub async fn channel(client: &Client, id: &str) -> Result<Channel> {
     resp.items
         .into_iter()
         .next()
-        .map(|c| Channel {
-            id: c.id,
-            title: c.snippet.title.unwrap_or_default(),
-            thumbnail_url: c.snippet.thumbnail_url(),
-            subscriber_count: c.statistics.subscriber_count.and_then(|v| v.parse().ok()),
+        .map(|c| {
+            let thumbnail_url = c.snippet.thumbnail_url();
+            Channel {
+                id: c.id,
+                title: c.snippet.title.unwrap_or_default(),
+                thumbnail_url,
+                subscriber_count: c.statistics.subscriber_count.and_then(|v| v.parse().ok()),
+            }
         })
-        .ok_or(ultratube_core::Error::NotFound)
+        .ok_or_else(|| ultratube_core::Error::YouTubeApi { status: 404, message: "channel not found".into() })
 }
 
 pub(crate) async fn videos_details(client: &Client, ids: &[String]) -> Result<Vec<Video>> {

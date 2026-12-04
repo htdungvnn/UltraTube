@@ -17,10 +17,12 @@ export component AppWindow inherits Window {
     background: Theme.bg;
 
     in-out property <Page> current-page: Page.home;
-    in property <bool> webview-available;
     in property <string> quota-text;
     in property <string> status-text;
-    in property <string> backend-text;
+    in property <string> playback-backend-text;
+    in property <string> playback-status-text;
+    in property <string> ytdlp-status-text;
+    in-out property <bool> ytdlp-enabled: true;
     in property <string> region-code;
 
     in property <[VideoItem]> home-videos;
@@ -41,8 +43,7 @@ export component AppWindow inherits Window {
 
     in property <string> player-title;
     in property <string> player-channel;
-    in property <image> player-thumbnail;
-    in property <string> player-embed-url;
+    in property <string> player-decode-text;
     in property <string> player-state-text;
     in property <bool> player-playing;
     in property <bool> player-favorite;
@@ -54,6 +55,8 @@ export component AppWindow inherits Window {
 
     in-out property <string> settings-api-key;
     in-out property <string> settings-region;
+    in-out property <string> player-open-path;
+    in-out property <string> player-open-url;
 
     callback navigate(Page);
     callback refresh-home();
@@ -73,6 +76,9 @@ export component AppWindow inherits Window {
     callback toggle-fullscreen();
     callback player-back();
     callback player-toggle-favorite();
+    callback open-local-file();
+    callback open-authorized-url();
+    callback set-ytdlp-enabled(bool);
     callback save-api-key(string);
     callback save-region(string);
     callback clear-cache();
@@ -112,15 +118,14 @@ export component AppWindow inherits Window {
                 toggle-favorite(video) => { root.toggle-favorite(video); }
             }
 
-            PlayerPage {
-                id: player-view;
+            player-view := PlayerPage {
                 visible: root.current-page == Page.player;
                 title: root.player-title;
                 channel: root.player-channel;
-                thumbnail: root.player-thumbnail;
-                webview-available: root.webview-available;
-                embed-url: root.player-embed-url;
                 state-text: root.player-state-text;
+                decode-text: root.player-decode-text;
+                open-path <=> root.player-open-path;
+                open-url <=> root.player-open-url;
                 playing: root.player-playing;
                 favorite: root.player-favorite;
                 position: root.player-position;
@@ -134,6 +139,8 @@ export component AppWindow inherits Window {
                 toggle-fullscreen => { root.toggle-fullscreen(); }
                 back => { root.player-back(); }
                 toggle-favorite => { root.player-toggle-favorite(); }
+                open-local-file => { root.open-local-file(); }
+                open-authorized-url => { root.open-authorized-url(); }
             }
 
             HistoryPage {
@@ -160,10 +167,14 @@ export component AppWindow inherits Window {
                 api-key <=> root.settings-api-key;
                 region <=> root.settings-region;
                 quota-text: root.quota-text;
-                backend-text: root.backend-text;
+                playback-backend-text: root.playback-backend-text;
+                playback-status-text: root.playback-status-text;
+                ytdlp-status-text: root.ytdlp-status-text;
+                ytdlp-enabled <=> root.ytdlp-enabled;
                 save-api-key(key) => { root.save-api-key(key); }
                 save-region(region) => { root.save-region(region); }
                 clear-cache => { root.clear-cache(); }
+                set-ytdlp-enabled(enabled) => { root.set-ytdlp-enabled(enabled); }
             }
         }
     }

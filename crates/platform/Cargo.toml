@@ -7,3 +7,4 @@ license.workspace = true
 
 [dependencies]
 ultratube-core = { workspace = true }
+raw-window-handle = "0.6"

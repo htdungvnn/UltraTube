@@ -1,8 +1,4 @@
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-
-use ultratube_core::models::{format_duration, validate_video_id, Video};
+use ultratube_core::models::Video;
 
 use super::Database;
 
@@ -103,20 +99,6 @@ impl From<&Video> for HistoryEntry {
             watched_at: super::now_unix(),
         }
     }
-}
-
-pub(crate) fn display_duration(entry_duration: Option<u64>) -> String {
-    entry_duration.map(format_duration).unwrap_or_default()
-}
-
-pub(crate) fn valid_ref(video_id: &str) -> bool {
-    validate_video_id(video_id)
-}
-
-pub(crate) type RowMap = HashMap<String, String>;
-
-pub(crate) fn cache_dir_for(dir: &Path) -> PathBuf {
-    dir.to_path_buf()
 }
 
 #[cfg(test)]

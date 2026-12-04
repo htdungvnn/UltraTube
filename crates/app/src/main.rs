@@ -6,11 +6,17 @@ use std::sync::Arc;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use ultratube_core::config::Config;
 use ultratube_core::models::{format_duration, validate_video_id, Category, Video};
-use ultratube_playback::youtube::EmbedServer;
+use ultratube_discovery::client::Client;
+use ultratube_discovery::{explore, search, ExploreParams, SearchParams};
+use ultratube_playback::engine::{PlaybackState, PlayerCommand, PlayerEvent};
+use ultratube_resolver::{
+    LocalResolver, MediaSource, ResolveError, ResolvedSource, SourceResolver, YtDlpResolver,
+};
 use ultratube_storage::cache::{cache_key, BoundedDiskCache};
 use ultratube_storage::Database;
-use ultratube_youtube::client::Client;
-use ultratube_youtube::{explore, search, ExploreParams, SearchParams};
+
+#[cfg(feature = "native-playback")]
+use ultratube_playback::mpv::MpvEngine;
 
 slint::include_modules!();
 
@@ -49,10 +55,27 @@ fn with_app(f: impl FnOnce(&App)) {
     });
 }
 
+struct PlayerCore {
+    resolve_cancel: Option<tokio::sync::oneshot::Sender<()>>,
+    #[cfg(feature = "native-playback")]
+    engine: Option<MpvEngine>,
+}
+
+impl PlayerCore {
+    fn new() -> Self {
+        Self {
+            resolve_cancel: None,
+            #[cfg(feature = "native-playback")]
+            engine: None,
+        }
+    }
+}
+
 struct App {
     config: Config,
     rt: Rc<tokio::runtime::Runtime>,
     client: Client,
+    ytdlp: Arc<YtDlpResolver>,
     db: Database,
     cache: Arc<BoundedDiskCache>,
     ui: slint::Weak<AppWindow>,
@@ -64,7 +87,7 @@ struct App {
     search_text: RefCell<String>,
     search_cancel: RefCell<Option<tokio::sync::oneshot::Sender<()>>>,
     debounce_timer: slint::Timer,
-    embed_server: RefCell<Option<EmbedServer>>,
+    player: RefCell<PlayerCore>,
     current_video: RefCell<Option<Video>>,
     page_before_player: RefCell<Page>,
 }
@@ -224,22 +247,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?);
     let stored_key = db.settings_get("api_key")?;
     let stored_region = db.settings_get("region_code")?;
+    let ytdlp_enabled = db
+        .settings_get("ytdlp_enabled")?
+        .map(|value| value != "0")
+        .unwrap_or(true);
     let region = stored_region
         .filter(|r| r.len() == 2 && r.chars().all(|c| c.is_ascii_alphabetic()))
         .unwrap_or_else(|| config.region_code.clone());
     let api_key = config.api_key.clone().or(stored_key);
     let client = Client::new(api_key, config.http_timeout, config.quota_limit)?;
     let favorite_ids: HashSet<String> = db.favorite_ids()?;
+    let ytdlp = Arc::new(YtDlpResolver::new());
+    ytdlp.set_enabled(ytdlp_enabled);
 
     let ui = AppWindow::new()?;
-    ui.set_webview_available(ultratube_platform::webview_playback_available());
-    ui.set_backend_text(ultratube_platform::webview_backend_name().into());
+    ui.set_playback_backend_text(ultratube_platform::playback_backend_name().into());
+    ui.set_playback_status_text(ultratube_platform::surface_integration_status().into());
+    ui.set_ytdlp_enabled(ytdlp_enabled);
+    ui.set_ytdlp_status_text("yt-dlp: not checked yet (probed on demand)".into());
     ui.set_region_code(region.clone().into());
+    ui.set_player_volume(1.0);
 
     let app = Rc::new(App {
         config: config.clone(),
         rt: rt.clone(),
         client,
+        ytdlp,
         db,
         cache,
         ui: ui.as_weak(),
@@ -251,7 +284,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         search_text: RefCell::new(String::new()),
         search_cancel: RefCell::new(None),
         debounce_timer: slint::Timer::default(),
-        embed_server: RefCell::new(None),
+        player: RefCell::new(PlayerCore::new()),
         current_video: RefCell::new(None),
         page_before_player: RefCell::new(Page::Home),
     });
@@ -277,80 +310,89 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn wire_navigation(app: &Rc<App>) {
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_navigate(move |page| {
-            if page != Page::Player && app.current_video.borrow().is_some() {
-                stop_playback(&app);
-            }
-            match page {
-                Page::History => refresh_history(&app),
-                Page::Favorites => refresh_favorites(&app),
-                Page::Home => {
-                    let empty = existing_model(ListKind::Home)
-                        .map(|m| m.row_count() == 0)
-                        .unwrap_or(true);
-                    if empty && app.client.has_api_key() {
-                        refresh_home(&app, false);
-                    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_navigate(move |page| {
+                if page != Page::Player && app.current_video.borrow().is_some() {
+                    playback_stop(&app);
+                    *app.current_video.borrow_mut() = None;
                 }
-                _ => {}
-            }
-            if let Some(ui) = app.ui.upgrade() {
-                ui.set_current_page(page);
-            }
-        });
+                match page {
+                    Page::History => refresh_history(&app),
+                    Page::Favorites => refresh_favorites(&app),
+                    Page::Settings => probe_ytdlp_status(&app),
+                    Page::Home => {
+                        let empty = existing_model(ListKind::Home)
+                            .map(|m| m.row_count() == 0)
+                            .unwrap_or(true);
+                        if empty && app.client.has_api_key() {
+                            refresh_home(&app, false);
+                        }
+                    }
+                    _ => {}
+                }
+                if let Some(ui) = app.ui.upgrade() {
+                    ui.set_current_page(page);
+                }
+            });
+    }
 }
 
 fn wire_home(app: &Rc<App>) {
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_refresh_home(move || refresh_home(&app, false));
-
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_load_more_home(move || {
-            let token = app
-                .next_tokens
-                .borrow()
-                .get(&ListKind::Home)
-                .cloned()
-                .flatten();
-            if let Some(token) = token {
-                refresh_home_with_token(&app, Some(token), true);
-            }
-        });
-
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_category_changed(move |index| {
-            let id = {
-                let cats = app.categories.borrow();
-                if index == 0 || (index as usize) > cats.len() {
-                    None
-                } else {
-                    Some(cats[index as usize - 1].id.clone())
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_refresh_home(move || refresh_home(&app, false));
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_load_more_home(move || {
+                let token = app
+                    .next_tokens
+                    .borrow()
+                    .get(&ListKind::Home)
+                    .cloned()
+                    .flatten();
+                if let Some(token) = token {
+                    refresh_home_with_token(&app, Some(token), true);
                 }
-            };
-            *app.current_category.borrow_mut() = id;
-            if app.client.has_api_key() {
-                refresh_home(&app, false);
-            }
-        });
-
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_open_video(move |item| open_video(&app, &item));
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_category_changed(move |index| {
+                let id = {
+                    let cats = app.categories.borrow();
+                    if index == 0 || (index as usize) > cats.len() {
+                        None
+                    } else {
+                        Some(cats[index as usize - 1].id.clone())
+                    }
+                };
+                *app.current_category.borrow_mut() = id;
+                if app.client.has_api_key() {
+                    refresh_home(&app, false);
+                }
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_open_video(move |item| open_video(&app, &item));
+    }
 }
 
 fn refresh_categories(app: &Rc<App>) {
@@ -461,55 +503,61 @@ fn finish_home(
 }
 
 fn wire_search(app: &Rc<App>) {
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_search_changed(move |text| {
-            *app.search_text.borrow_mut() = text.to_string();
-            let app = app.clone();
-            app.debounce_timer.restart(
-                slint::TimerMode::SingleShot,
-                app.config.search_debounce,
-                move || {
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_search_changed(move |text| {
+                *app.search_text.borrow_mut() = text.to_string();
+                let timer_app = Rc::clone(&app);
+                let inner_app = Rc::clone(&app);
+                timer_app.debounce_timer.start(
+                    slint::TimerMode::SingleShot,
+                    timer_app.config.search_debounce,
+                    move || {
+                        let query = inner_app.search_text.borrow().clone();
+                        start_search(&inner_app, query);
+                    },
+                );
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_submit_search(move |text| {
+                app.debounce_timer.stop();
+                *app.search_text.borrow_mut() = text.to_string();
+                start_search(&app, text.to_string());
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_load_more_search(move || {
+                let token = app
+                    .next_tokens
+                    .borrow()
+                    .get(&ListKind::Search)
+                    .cloned()
+                    .flatten();
+                if let Some(token) = token {
                     let query = app.search_text.borrow().clone();
-                    start_search(&app, query);
-                },
-            );
-        });
-
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_submit_search(move |text| {
-            app.debounce_timer.stop();
-            *app.search_text.borrow_mut() = text.to_string();
-            start_search(&app, text.to_string());
-        });
-
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_load_more_search(move || {
-            let token = app
-                .next_tokens
-                .borrow()
-                .get(&ListKind::Search)
-                .cloned()
-                .flatten();
-            if let Some(token) = token {
-                let query = app.search_text.borrow().clone();
-                run_search(&app, query, Some(token), true);
-            }
-        });
-
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_toggle_favorite(move |item| toggle_favorite(&app, &item));
+                    run_search(&app, query, Some(token), true);
+                }
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_toggle_favorite(move |item| toggle_favorite(&app, &item));
+    }
 }
 
 fn start_search(app: &Rc<App>, query: String) {
@@ -602,65 +650,69 @@ fn finish_search(
 }
 
 fn wire_local_lists(app: &Rc<App>) {
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_remove_history(move |item| {
-            let id = item.video_id.to_string();
-            let db = app.db.clone();
-            let rt = app.rt.clone();
-            rt.spawn(async move {
-                let _ = tokio::task::spawn_blocking(move || db.history_remove(&id)).await;
-            });
-            model_slot(ListKind::History).with(|slot| {
-                if let Some(model) = slot.borrow().as_ref() {
-                    for i in 0..model.row_count() {
-                        if let Some(entry) = model.row_data(i) {
-                            if entry.video_id == item.video_id {
-                                model.remove(i);
-                                break;
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_remove_history(move |item| {
+                let id = item.video_id.to_string();
+                let db = app.db.clone();
+                let rt = app.rt.clone();
+                rt.spawn(async move {
+                    let _ = tokio::task::spawn_blocking(move || db.history_remove(&id)).await;
+                });
+                model_slot(ListKind::History).with(|slot| {
+                    if let Some(model) = slot.borrow().as_ref() {
+                        for i in 0..model.row_count() {
+                            if let Some(entry) = model.row_data(i) {
+                                if entry.video_id == item.video_id {
+                                    model.remove(i);
+                                    break;
+                                }
                             }
                         }
                     }
+                });
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_clear_history(move || {
+                let db = app.db.clone();
+                let rt = app.rt.clone();
+                rt.spawn(async move {
+                    let _ = tokio::task::spawn_blocking(move || db.history_clear()).await;
+                });
+                let model = set_model(ListKind::History, Vec::new());
+                if let Some(ui) = app.ui.upgrade() {
+                    ui.set_history_videos(ModelRc::from(model));
+                    set_status(&ui, "Watch history cleared.");
                 }
             });
-        });
-
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_clear_history(move || {
-            let db = app.db.clone();
-            let rt = app.rt.clone();
-            rt.spawn(async move {
-                let _ = tokio::task::spawn_blocking(move || db.history_clear()).await;
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_clear_favorites(move || {
+                let db = app.db.clone();
+                let rt = app.rt.clone();
+                rt.spawn(async move {
+                    let _ = tokio::task::spawn_blocking(move || db.favorites_clear()).await;
+                });
+                app.favorites.borrow_mut().clear();
+                let model = set_model(ListKind::Favorites, Vec::new());
+                if let Some(ui) = app.ui.upgrade() {
+                    ui.set_favorites_videos(ModelRc::from(model));
+                    set_status(&ui, "Favorites cleared.");
+                }
             });
-            let model = set_model(ListKind::History, Vec::new());
-            if let Some(ui) = app.ui.upgrade() {
-                ui.set_history_videos(ModelRc::from(model));
-                set_status(&ui, "Watch history cleared.");
-            }
-        });
-
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_clear_favorites(move || {
-            let db = app.db.clone();
-            let rt = app.rt.clone();
-            rt.spawn(async move {
-                let _ = tokio::task::spawn_blocking(move || db.favorites_clear()).await;
-            });
-            app.favorites.borrow_mut().clear();
-            let model = set_model(ListKind::Favorites, Vec::new());
-            if let Some(ui) = app.ui.upgrade() {
-                ui.set_favorites_videos(ModelRc::from(model));
-                set_status(&ui, "Favorites cleared.");
-            }
-        });
+    }
 }
 
 fn refresh_history(app: &Rc<App>) {
@@ -820,7 +872,9 @@ fn toggle_favorite(app: &Rc<App>, item: &VideoItem) -> bool {
             }
         })
         .await;
-        if let Err(e) = result.flatten() {
+        if let Err(e) =
+            result.unwrap_or_else(|e| Err(ultratube_core::Error::Storage(e.to_string())))
+        {
             tracing::warn!(error = %e, "favorite persistence failed");
         }
     });
@@ -842,119 +896,169 @@ fn toggle_favorite(app: &Rc<App>, item: &VideoItem) -> bool {
 }
 
 fn wire_player(app: &Rc<App>) {
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_player_back(move || {
-            let back = *app.page_before_player.borrow();
-            stop_playback(&app);
-            if let Some(ui) = app.ui.upgrade() {
-                ui.set_current_page(back);
-            }
-        });
-
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_play_pause(move || {
-            let playing = !app
-                .ui
-                .upgrade()
-                .map(|ui| ui.get_player_playing())
-                .unwrap_or(false);
-            if let Some(ui) = app.ui.upgrade() {
-                ui.set_player_playing(playing);
-                let state = if playing { "Playing" } else { "Paused" };
-                ui.set_player_state_text(format!("{state} (official embedded player)").into());
-            }
-            if let Some(video) = app.current_video.borrow().as_ref() {
-                tracing::debug!(video_id = %video.id, playing, "player command play/pause");
-            }
-        });
-
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_seek(move |seconds| {
-            let target = seconds.max(0.0);
-            let current = app
-                .ui
-                .upgrade()
-                .map(|ui| ui.get_player_position())
-                .unwrap_or(0.0);
-            if (target - current).abs() < 0.75 {
-                return;
-            }
-            if let Some(ui) = app.ui.upgrade() {
-                ui.set_player_position(target);
-            }
-            if let Some(video) = app.current_video.borrow().as_ref() {
-                tracing::debug!(video_id = %video.id, target, "player command seek");
-            }
-        });
-
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_volume_changed(move |volume| {
-            let volume = volume.clamp(0.0, 1.0);
-            if let Some(ui) = app.ui.upgrade() {
-                ui.set_player_volume(volume);
-            }
-            tracing::debug!(volume, "player command volume");
-        });
-
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_toggle_fullscreen(move || {
-            if let Some(ui) = app.ui.upgrade() {
-                set_status(&ui, "Fullscreen toggles in the native player surface (desktop builds).");
-            }
-            tracing::debug!("player command fullscreen");
-        });
-
-    let app = app.clone();
-    app.ui
-        .upgrade()
-        .expect("ui alive during wiring")
-        .on_player_toggle_favorite(move || {
-            let item = {
-                let video = app.current_video.borrow();
-                let Some(video) = video.as_ref() else { return };
-                let favs = app.favorites.borrow();
-                VideoItem {
-                    video_id: video.id.clone().into(),
-                    title: video.title.clone().into(),
-                    channel: video.channel_title.clone().into(),
-                    duration: video
-                        .duration_secs
-                        .map(format_duration)
-                        .unwrap_or_default()
-                        .into(),
-                    duration_secs: video
-                        .duration_secs
-                        .map(|d| d.min(i32::MAX as u64) as i32)
-                        .unwrap_or(0),
-                    published: String::new().into(),
-                    thumbnail_url: video.thumbnail_url.clone().unwrap_or_default().into(),
-                    thumbnail: slint::Image::default(),
-                    favorite: favs.contains(&video.id),
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_player_back(move || {
+                let back = *app.page_before_player.borrow();
+                playback_stop(&app);
+                *app.current_video.borrow_mut() = None;
+                if let Some(ui) = app.ui.upgrade() {
+                    ui.set_current_page(back);
                 }
-            };
-            toggle_favorite(&app, &item);
-        });
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_play_pause(move || {
+                let playing = !app
+                    .ui
+                    .upgrade()
+                    .map(|ui| ui.get_player_playing())
+                    .unwrap_or(false);
+                if let Some(ui) = app.ui.upgrade() {
+                    ui.set_player_playing(playing);
+                }
+                player_command(&app, if playing { PlayerCommand::Play } else { PlayerCommand::Pause });
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_seek(move |seconds| {
+                let target = seconds.max(0.0) as f64;
+                let current = app
+                    .ui
+                    .upgrade()
+                    .map(|ui| ui.get_player_position() as f64)
+                    .unwrap_or(0.0);
+                if (target - current).abs() < 0.75 {
+                    return;
+                }
+                if let Some(ui) = app.ui.upgrade() {
+                    ui.set_player_position(target as f32);
+                }
+                player_command(&app, PlayerCommand::SeekSeconds(target));
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_volume_changed(move |volume| {
+                let volume = volume.clamp(0.0, 1.0);
+                if let Some(ui) = app.ui.upgrade() {
+                    ui.set_player_volume(volume);
+                }
+                player_command(&app, PlayerCommand::SetVolume(volume));
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_toggle_fullscreen(move || {
+                if let Some(ui) = app.ui.upgrade() {
+                    set_status(
+                        &ui,
+                        "Fullscreen is handled by the native player surface (target-platform builds).",
+                    );
+                }
+                tracing::debug!("player command fullscreen");
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_player_toggle_favorite(move || {
+                let item = {
+                    let video = app.current_video.borrow();
+                    let Some(video) = video.as_ref() else { return };
+                    let favs = app.favorites.borrow();
+                    VideoItem {
+                        video_id: video.id.clone().into(),
+                        title: video.title.clone().into(),
+                        channel: video.channel_title.clone().into(),
+                        duration: video
+                            .duration_secs
+                            .map(format_duration)
+                            .unwrap_or_default()
+                            .into(),
+                        duration_secs: video
+                            .duration_secs
+                            .map(|d| d.min(i32::MAX as u64) as i32)
+                            .unwrap_or(0),
+                        published: String::new().into(),
+                        thumbnail_url: video.thumbnail_url.clone().unwrap_or_default().into(),
+                        thumbnail: slint::Image::default(),
+                        favorite: favs.contains(&video.id),
+                    }
+                };
+                toggle_favorite(&app, &item);
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_open_local_file(move || {
+                let Some(ui) = app.ui.upgrade() else { return };
+                let path = ui.get_player_open_path().trim().to_string();
+                if path.is_empty() {
+                    set_status(&ui, "Enter a local file path first.");
+                    return;
+                }
+                prepare_for_direct_source(&app, "Opening local file…");
+                playback_start(&app, MediaSource::LocalFile(path.into()));
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_open_authorized_url(move || {
+                let Some(ui) = app.ui.upgrade() else { return };
+                let url = ui.get_player_open_url().trim().to_string();
+                if url.is_empty() {
+                    set_status(&ui, "Enter a direct media URL first.");
+                    return;
+                }
+                prepare_for_direct_source(&app, "Opening direct stream…");
+                playback_start(&app, MediaSource::AuthorizedUrl(url));
+            });
+    }
+}
+
+fn prepare_for_direct_source(app: &App, label: &str) {
+    *app.page_before_player.borrow_mut() = Page::Player;
+    if let Some(ui) = app.ui.upgrade() {
+        ui.set_current_page(Page::Player);
+        ui.set_player_state_text(label.into());
+        ui.set_player_title("Local / direct source".into());
+        ui.set_player_channel("".into());
+        ui.set_player_playing(false);
+    }
+    *app.current_video.borrow_mut() = None;
 }
 
 fn open_video(app: &Rc<App>, item: &VideoItem) {
     let Some(ui) = app.ui.upgrade() else { return };
     let video = video_from_item(item);
-    if video.id.is_empty() || !validate_video_id(&video.id) {
+    let is_youtube = !video.id.is_empty() && validate_video_id(&video.id);
+    if video.id.is_empty() {
         set_status(&ui, "Invalid video id.");
         return;
     }
@@ -962,64 +1066,217 @@ fn open_video(app: &Rc<App>, item: &VideoItem) {
         *app.page_before_player.borrow_mut() = ui.get_current_page();
     }
 
-    {
-        let mut server = app.embed_server.borrow_mut();
-        if server.is_none() {
-            match EmbedServer::start() {
-                Ok(s) => *server = Some(s),
-                Err(e) => {
-                    set_status(&ui, &format!("Player server failed to start: {e}"));
-                    return;
-                }
-            }
-        }
-        let embed_url = server
-            .as_ref()
-            .and_then(|s| s.player_url(&video.id).ok())
-            .unwrap_or_default();
-        ui.set_player_embed_url(embed_url.into());
-    }
-
     *app.current_video.borrow_mut() = Some(video.clone());
     ui.set_player_title(item.title.clone());
     ui.set_player_channel(item.channel.clone());
-    ui.set_player_thumbnail(item.thumbnail.clone());
-    ui.set_player_playing(true);
-    ui.set_player_state_text("Playing (official embedded player)".into());
     ui.set_player_favorite(app.favorites.borrow().contains(&video.id));
-    ui.set_player_position(0.0);
-    ui.set_player_duration(item.duration_secs.max(0) as f32);
-    ui.set_player_position_text("0:00".into());
-    ui.set_player_duration_text(
-        if item.duration_secs > 0 {
-            format_duration(item.duration_secs as u64)
-        } else {
-            String::new()
-        }
-        .into(),
-    );
     ui.set_current_page(Page::Player);
+
+    if is_youtube {
+        playback_start(app, MediaSource::YouTubeVideoId(video.id.clone()));
+    } else {
+        ui.set_player_state_text("Invalid video id.".into());
+    }
 
     let entry = ultratube_storage::history::HistoryEntry::from(&video);
     let db = app.db.clone();
     let rt = app.rt.clone();
     rt.spawn(async move {
         let result = tokio::task::spawn_blocking(move || db.history_upsert(&entry)).await;
-        if let Err(e) = result.flatten() {
+        if let Err(e) =
+            result.unwrap_or_else(|e| Err(ultratube_core::Error::Storage(e.to_string())))
+        {
             tracing::warn!(error = %e, "history write failed");
         }
     });
 }
 
-fn stop_playback(app: &Rc<App>) {
-    if let Some(server) = app.embed_server.borrow_mut().take() {
-        server.shutdown();
+fn playback_start(app: &Rc<App>, source: MediaSource) {
+    playback_stop(app);
+    let Some(ui) = app.ui.upgrade() else { return };
+    ui.set_player_state_text("Resolving…".into());
+    ui.set_player_playing(false);
+    ui.set_player_position(0.0);
+    ui.set_player_duration(0.0);
+    ui.set_player_position_text("0:00".into());
+    ui.set_player_duration_text("".into());
+    ui.set_player_decode_text("".into());
+    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel::<()>();
+    app.player.borrow_mut().resolve_cancel = Some(cancel_tx);
+    let ytdlp = app.ytdlp.clone();
+    let rt = app.rt.clone();
+    rt.spawn(async move {
+        let result = match source {
+            MediaSource::YouTubeVideoId(_) => ytdlp.resolve(source, cancel_rx).await,
+            other => LocalResolver.resolve(other, cancel_rx).await,
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            with_app(|app| playback_resolved(app, result));
+        });
+    });
+}
+
+fn playback_resolved(app: &App, result: std::result::Result<ResolvedSource, ResolveError>) {
+    let Some(ui) = app.ui.upgrade() else { return };
+    match result {
+        Ok(source) => {
+            ui.set_player_state_text("Buffering…".into());
+            #[cfg(feature = "native-playback")]
+            match ensure_engine(app).and_then(|()| load_source(app, &source)) {
+                Ok(()) => {}
+                Err(e) => {
+                    ui.set_player_state_text(format!("Playback failed: {e}").into());
+                    ui.set_player_playing(false);
+                }
+            }
+            #[cfg(not(feature = "native-playback"))]
+            {
+                let _ = (app, &source);
+                ui.set_player_state_text(
+                    "This build was compiled without native playback support.".into(),
+                );
+            }
+        }
+        Err(e) => {
+            ui.set_player_state_text(resolve_error_label(&e).into());
+            ui.set_player_playing(false);
+        }
     }
-    *app.current_video.borrow_mut() = None;
+}
+
+#[cfg(feature = "native-playback")]
+fn load_source(app: &App, source: &ResolvedSource) -> ultratube_core::Result<()> {
+    let mut player = app.player.borrow_mut();
+    match player.engine.as_mut() {
+        Some(engine) => engine.load(source),
+        None => Err(ultratube_core::Error::Playback("player engine unavailable".into())),
+    }
+}
+
+#[cfg(feature = "native-playback")]
+fn ensure_engine(app: &App) -> ultratube_core::Result<()> {
+    if app.player.borrow().engine.is_some() {
+        return Ok(());
+    }
+    let (tx, rx) = std::sync::mpsc::channel::<PlayerEvent>();
+    let wid = app
+        .ui
+        .upgrade()
+        .and_then(|ui| ultratube_platform::mpv_wid_from_window_handle(&ui.window()).ok());
+    let engine = MpvEngine::new(tx, wid)?;
+    spawn_event_forwarder(app.ui.clone(), rx);
+    app.player.borrow_mut().engine = Some(engine);
+    Ok(())
+}
+
+#[cfg(feature = "native-playback")]
+fn spawn_event_forwarder(ui: slint::Weak<AppWindow>, rx: std::sync::mpsc::Receiver<PlayerEvent>) {
+    let _ = std::thread::Builder::new()
+        .name("ultratube-player-forward".into())
+        .spawn(move || {
+            while let Ok(event) = rx.recv() {
+                let delivered = slint::invoke_from_event_loop(move || {
+                    with_app(|app| apply_player_event(app, event));
+                })
+                .is_ok();
+                if !delivered {
+                    break;
+                }
+            }
+        });
+}
+
+fn player_command(app: &App, command: PlayerCommand) {
+    #[cfg(feature = "native-playback")]
+    {
+        let mut player = app.player.borrow_mut();
+        if let Some(engine) = player.engine.as_mut() {
+            if let Err(e) = engine.execute(&command) {
+                tracing::debug!(error = %e, "player command failed");
+            }
+        }
+    }
+    #[cfg(not(feature = "native-playback"))]
+    {
+        let _ = (app, &command);
+        tracing::debug!(?command, "player command ignored: build without native playback");
+    }
+}
+
+fn playback_stop(app: &App) {
+    app.player.borrow_mut().resolve_cancel.take();
+    #[cfg(feature = "native-playback")]
+    if let Some(mut engine) = app.player.borrow_mut().engine.take() {
+        engine.shutdown();
+    }
     if let Some(ui) = app.ui.upgrade() {
         ui.set_player_playing(false);
         ui.set_player_state_text("Stopped".into());
+        ui.set_player_decode_text("".into());
     }
+}
+
+#[cfg(feature = "native-playback")]
+fn apply_player_event(app: &App, event: PlayerEvent) {
+    let Some(ui) = app.ui.upgrade() else { return };
+    match event {
+        PlayerEvent::StateChanged(state) => {
+            let (label, playing) = match &state {
+                PlaybackState::Idle => ("Idle".to_string(), false),
+                PlaybackState::Resolving => ("Resolving…".to_string(), false),
+                PlaybackState::Buffering => ("Buffering…".to_string(), false),
+                PlaybackState::Playing => ("Playing".to_string(), true),
+                PlaybackState::Paused => ("Paused".to_string(), false),
+                PlaybackState::Ended => ("Ended".to_string(), false),
+                PlaybackState::Failed(msg) => (format!("Playback failed: {msg}"), false),
+            };
+            ui.set_player_state_text(label.into());
+            ui.set_player_playing(playing);
+        }
+        PlayerEvent::PositionChanged(position) => {
+            ui.set_player_position(position as f32);
+            ui.set_player_position_text(format_duration(position.max(0.0) as u64).into());
+        }
+        PlayerEvent::DurationChanged(duration) => {
+            ui.set_player_duration(duration as f32);
+            if duration > 0.0 {
+                ui.set_player_duration_text(format_duration(duration as u64).into());
+            }
+        }
+        PlayerEvent::DecodeChanged(label) => {
+            ui.set_player_decode_text(format!("decode: {label}").into());
+        }
+    }
+}
+
+fn resolve_error_label(error: &ResolveError) -> String {
+    match error {
+        ResolveError::Failed { kind, message } => {
+            tracing::info!(%message, "resolve failed");
+            kind.user_message().to_string()
+        }
+        ResolveError::Cancelled => "Resolution cancelled.".into(),
+        ResolveError::Timeout => "Resolving timed out.".into(),
+        other => other.to_string(),
+    }
+}
+
+fn probe_ytdlp_status(app: &Rc<App>) {
+    let ytdlp = app.ytdlp.clone();
+    let rt = app.rt.clone();
+    rt.spawn(async move {
+        let result = ytdlp.available().await;
+        let _ = slint::invoke_from_event_loop(move || {
+            with_app(|app| {
+                let Some(ui) = app.ui.upgrade() else { return };
+                let text = match result {
+                    Ok(version) => format!("yt-dlp: available (version {version})"),
+                    Err(e) => format!("yt-dlp: {e}"),
+                };
+                ui.set_ytdlp_status_text(text.into());
+            });
+        });
+    });
 }
 
 fn wire_settings(app: &Rc<App>, ui: &AppWindow) {
@@ -1030,82 +1287,111 @@ fn wire_settings(app: &Rc<App>, ui: &AppWindow) {
     }
     ui.set_settings_region(app.region.borrow().clone().into());
 
-    let app = app.clone();
-    ui.on_save_api_key(move |key| {
-        let key = key.trim().to_string();
-        let db = app.db.clone();
-        let client = app.client.clone();
-        let rt = app.rt.clone();
-        if key.is_empty() {
-            client.set_api_key(None);
-            rt.spawn(async move {
-                let _ = tokio::task::spawn_blocking(move || db.settings_delete("api_key")).await;
-            });
-            if let Some(ui) = app.ui.upgrade() {
-                set_status(&ui, "API key cleared.");
+    {
+        let app = Rc::clone(app);
+        ui.on_save_api_key(move |key| {
+            let key = key.trim().to_string();
+            let db = app.db.clone();
+            let client = app.client.clone();
+            let rt = app.rt.clone();
+            if key.is_empty() {
+                client.set_api_key(None);
+                rt.spawn(async move {
+                    let _ = tokio::task::spawn_blocking(move || db.settings_delete("api_key")).await;
+                });
+                if let Some(ui) = app.ui.upgrade() {
+                    set_status(&ui, "API key cleared.");
+                }
+            } else {
+                client.set_api_key(Some(key.clone()));
+                rt.spawn(async move {
+                    let _ = tokio::task::spawn_blocking(move || db.settings_set("api_key", &key)).await;
+                });
+                if let Some(ui) = app.ui.upgrade() {
+                    set_status(&ui, "API key saved. Loading Explore…");
+                }
+                refresh_categories(&app);
+                refresh_home(&app, false);
             }
-        } else {
-            client.set_api_key(Some(key.clone()));
-            rt.spawn(async move {
-                let _ = tokio::task::spawn_blocking(move || db.settings_set("api_key", &key)).await;
-            });
-            if let Some(ui) = app.ui.upgrade() {
-                set_status(&ui, "API key saved. Loading Explore…");
-            }
-            refresh_categories(&app);
-            refresh_home(&app, false);
-        }
-    });
-
-    let app = app.clone();
-    ui.on_save_region(move |region| {
-        let region = region.trim().to_uppercase();
-        if region.len() != 2 || !region.chars().all(|c| c.is_ascii_alphabetic()) {
-            if let Some(ui) = app.ui.upgrade() {
-                set_status(&ui, "Region must be a 2-letter ISO code, e.g. US, VN, DE.");
-            }
-            return;
-        }
-        *app.region.borrow_mut() = region.clone();
-        if let Some(ui) = app.ui.upgrade() {
-            ui.set_region_code(region.clone().into());
-            set_status(&ui, &format!("Region set to {region}."));
-        }
-        let db = app.db.clone();
-        let rt = app.rt.clone();
-        let stored = region.clone();
-        rt.spawn(async move {
-            let _ = tokio::task::spawn_blocking(move || db.settings_set("region_code", &stored)).await;
         });
-        if app.client.has_api_key() {
-            refresh_categories(&app);
-            refresh_home(&app, false);
-        }
-    });
+    }
 
-    let app = app.clone();
-    ui.on_clear_cache(move || {
-        let cache = app.cache.clone();
-        let rt = app.rt.clone();
-        rt.spawn(async move {
-            let freed = tokio::task::spawn_blocking(move || cache.clear())
-                .await
-                .unwrap_or_else(|e| Err(ultratube_core::Error::Storage(e.to_string())));
-            let _ = slint::invoke_from_event_loop(move || {
-                with_app(|app| {
-                    let Some(ui) = app.ui.upgrade() else { return };
-                    match freed {
-                        Ok(bytes) => set_status(
-                            &ui,
-                            &format!(
-                                "Thumbnail cache cleared, {:.1} MB freed.",
-                                bytes as f64 / 1_048_576.0
+    {
+        let app = Rc::clone(app);
+        ui.on_save_region(move |region| {
+            let region = region.trim().to_uppercase();
+            if region.len() != 2 || !region.chars().all(|c| c.is_ascii_alphabetic()) {
+                if let Some(ui) = app.ui.upgrade() {
+                    set_status(&ui, "Region must be a 2-letter ISO code, e.g. US, VN, DE.");
+                }
+                return;
+            }
+            *app.region.borrow_mut() = region.clone();
+            if let Some(ui) = app.ui.upgrade() {
+                ui.set_region_code(region.clone().into());
+                set_status(&ui, &format!("Region set to {region}."));
+            }
+            let db = app.db.clone();
+            let rt = app.rt.clone();
+            let stored = region.clone();
+            rt.spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || db.settings_set("region_code", &stored)).await;
+            });
+            if app.client.has_api_key() {
+                refresh_categories(&app);
+                refresh_home(&app, false);
+            }
+        });
+    }
+
+    {
+        let app = Rc::clone(app);
+        ui.on_clear_cache(move || {
+            let cache = app.cache.clone();
+            let rt = app.rt.clone();
+            rt.spawn(async move {
+                let freed = tokio::task::spawn_blocking(move || cache.clear())
+                    .await
+                    .unwrap_or_else(|e| Err(ultratube_core::Error::Storage(e.to_string())));
+                let _ = slint::invoke_from_event_loop(move || {
+                    with_app(|app| {
+                        let Some(ui) = app.ui.upgrade() else { return };
+                        match freed {
+                            Ok(bytes) => set_status(
+                                &ui,
+                                &format!(
+                                    "Thumbnail cache cleared, {:.1} MB freed.",
+                                    bytes as f64 / 1_048_576.0
+                                ),
                             ),
-                        ),
-                        Err(e) => set_status(&ui, &format!("Cache clear failed: {e}")),
-                    }
+                            Err(e) => set_status(&ui, &format!("Cache clear failed: {e}")),
+                        }
+                    });
                 });
             });
         });
-    });
+    }
+
+    {
+        let app = Rc::clone(app);
+        ui.on_set_ytdlp_enabled(move |enabled| {
+            app.ytdlp.set_enabled(enabled);
+            let db = app.db.clone();
+            let rt = app.rt.clone();
+            let stored = if enabled { "1" } else { "0" }.to_string();
+            rt.spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || db.settings_set("ytdlp_enabled", &stored)).await;
+            });
+            if let Some(ui) = app.ui.upgrade() {
+                set_status(
+                    &ui,
+                    if enabled {
+                        "yt-dlp resolution enabled (non-official)."
+                    } else {
+                        "yt-dlp resolution disabled."
+                    },
+                );
+            }
+        });
+    }
 }
