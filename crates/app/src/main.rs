@@ -55,6 +55,12 @@ enum RepeatMode {
 /// (spec: minimal in-memory queue).
 const QUEUE_CAP: usize = 200;
 
+/// mpv reports `time-pos` on every decoded frame (24-60+/s). Repainting the
+/// progress bar/text at frame rate forces the Slint surface to redraw that
+/// often for no visible benefit, so position events reach the UI at most
+/// this often (GOALS.md UI: avoid excessive redraws).
+const POSITION_UI_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
+
 /// Where an async-loaded thumbnail lands: a video list or one of the
 /// account lists (subscriptions / playlists).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -165,6 +171,8 @@ struct App {
     playlists_token: RefCell<Option<String>>,
     channel_token: RefCell<Option<String>>,
     playlist_token: RefCell<Option<String>>,
+    /// Last time the player progress UI was repainted (see [`POSITION_UI_INTERVAL`]).
+    last_position_paint: std::cell::Cell<std::time::Instant>,
 }
 
 fn to_ui_item(v: &Video) -> VideoItem {
@@ -514,6 +522,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         playlists_token: RefCell::new(None),
         channel_token: RefCell::new(None),
         playlist_token: RefCell::new(None),
+        last_position_paint: std::cell::Cell::new(std::time::Instant::now()),
     });
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 
@@ -1981,6 +1990,10 @@ fn apply_player_event(app: &App, event: PlayerEvent) {
     let Some(ui) = app.ui.upgrade() else { return };
     match event {
         PlayerEvent::StateChanged(state) => {
+            // State transitions (seek restart, play/pause) repaint the
+            // position UI immediately instead of waiting out the interval.
+            app.last_position_paint
+                .set(std::time::Instant::now() - POSITION_UI_INTERVAL);
             let (label, playing) = match &state {
                 PlaybackState::Idle => ("Idle".to_string(), false),
                 PlaybackState::Resolving => ("Resolving…".to_string(), false),
@@ -2009,6 +2022,14 @@ fn apply_player_event(app: &App, event: PlayerEvent) {
             }
         }
         PlayerEvent::PositionChanged(position) => {
+            // Gate the repaint, not the data: the newest position stays in
+            // `player_position` on the next allowed tick (~POSITION_UI_INTERVAL),
+            // so the slider converges within one interval after seeks.
+            let now = std::time::Instant::now();
+            if now.duration_since(app.last_position_paint.get()) < POSITION_UI_INTERVAL {
+                return;
+            }
+            app.last_position_paint.set(now);
             ui.set_player_position(position as f32);
             ui.set_player_position_text(format_duration(position.max(0.0) as u64).into());
         }

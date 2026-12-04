@@ -565,10 +565,19 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    /// CI-hang guard: the call runs on a spawned worker behind a bounded
+    /// timeout, so a lock-scoping regression (see the regression test below)
+    /// fails with a clear message in seconds instead of stalling the whole
+    /// CI job the way the pre-fix `force_refresh` deadlock did.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn access_token_without_session_fails_as_expired() {
         let tm = manager(Arc::new(MemoryStore::new()));
-        let err = tm.access_token().await.expect_err("no session");
+        let call = tokio::spawn(async move { tm.access_token().await });
+        let err = tokio::time::timeout(std::time::Duration::from_secs(10), call)
+            .await
+            .expect("access_token must not deadlock; see force_refresh lock scoping")
+            .expect("task not panicked")
+            .expect_err("no session");
         assert!(matches!(err, ultratube_core::Error::SessionExpired));
     }
 
@@ -580,7 +589,9 @@ mod tests {
         assert_eq!(token, "at");
     }
 
-    #[tokio::test]
+    /// Same CI-hang guard as `access_token_without_session_fails_as_expired`:
+    /// bounded runtime, spawned call, 10s timeout.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn access_token_without_refresh_token_ends_session() {
         let tm = manager(Arc::new(MemoryStore::new()));
         *tm.inner.tokens.lock().unwrap() = Some(StoredTokens {
@@ -588,7 +599,13 @@ mod tests {
             refresh_token: None,
             expires_at: unix_now() - 10,
         });
-        let err = tm.access_token().await.expect_err("expired");
+        let tm_call = tm.clone();
+        let call = tokio::spawn(async move { tm_call.access_token().await });
+        let err = tokio::time::timeout(std::time::Duration::from_secs(10), call)
+            .await
+            .expect("access_token must not deadlock; see force_refresh lock scoping")
+            .expect("task not panicked")
+            .expect_err("expired");
         assert!(matches!(err, ultratube_core::Error::SessionExpired));
         assert!(!tm.is_logged_in(), "cleared after unrecoverable expiry");
     }
