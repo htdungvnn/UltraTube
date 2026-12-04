@@ -218,27 +218,34 @@ pub fn parse_iso8601_duration(input: &str) -> Option<u64> {
     let mut total: u64 = 0;
     let mut num = String::new();
     let mut in_time = false;
+    let mut parsed_any = false;
     for ch in rest.chars() {
         match ch {
             'T' => in_time = true,
             '0'..='9' => num.push(ch),
-            'D' if !in_time => total += parse_component(&num)? * 86_400,
-            'H' if in_time => total += parse_component(&num)? * 3_600,
-            'M' if in_time => total += parse_component(&num)? * 60,
-            'S' if in_time => total += parse_component(&num)?,
-            'W' | 'Y' | 'M' | 'D' | 'H' | 'S' => return None,
+            'D' if !in_time => {
+                total += parse_component(&num)? * 86_400;
+                parsed_any = true;
+            }
+            'H' if in_time => {
+                total += parse_component(&num)? * 3_600;
+                parsed_any = true;
+            }
+            'M' if in_time => {
+                total += parse_component(&num)? * 60;
+                parsed_any = true;
+            }
+            'S' if in_time => {
+                total += parse_component(&num)?;
+                parsed_any = true;
+            }
             _ => return None,
         }
         if !ch.is_ascii_digit() {
             num.clear();
         }
     }
-    if num.is_empty()
-        && total == 0
-        && !rest.contains('T')
-        && !input.ends_with('S')
-        && !input.ends_with('D')
-    {
+    if !parsed_any {
         return None;
     }
     Some(total)

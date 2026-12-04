@@ -15,7 +15,10 @@ impl WatchSignals {
             if video.id.is_empty() {
                 continue;
             }
-            *signals.channel_watch_counts.entry(video.channel_id.clone()).or_insert(0) += 1;
+            *signals
+                .channel_watch_counts
+                .entry(video.channel_id.clone())
+                .or_insert(0) += 1;
             signals.total_watched += 1;
         }
         signals
@@ -105,9 +108,7 @@ fn parse_rfc3339_unix(ts: &str) -> Option<i64> {
     let days_before_month = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
     let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
     let extra = if leap && month > 2 { 1 } else { 0 };
-    let day_index = (year - 1970) * 365
-        + ((year - 1969) / 4)
-        - ((year - 1901) / 100)
+    let day_index = (year - 1970) * 365 + ((year - 1969) / 4) - ((year - 1901) / 100)
         + ((year - 1601) / 400)
         + days_before_month[(month - 1) as usize]
         + extra
@@ -119,7 +120,11 @@ fn channel_watch_similarity(channel_id: &str, signals: &WatchSignals) -> f32 {
     if signals.total_watched == 0 || channel_id.is_empty() {
         return 0.0;
     }
-    let count = signals.channel_watch_counts.get(channel_id).copied().unwrap_or(0);
+    let count = signals
+        .channel_watch_counts
+        .get(channel_id)
+        .copied()
+        .unwrap_or(0);
     (count as f32 / signals.total_watched as f32).clamp(0.0, 1.0)
 }
 
@@ -164,7 +169,11 @@ pub fn recommendation_score(
         + w.explicit_feedback * explicit
 }
 
-pub fn filter_candidates(videos: Vec<Video>, profile: &Profile, dismissed: &HashSet<String>) -> Vec<Video> {
+pub fn filter_candidates(
+    videos: Vec<Video>,
+    profile: &Profile,
+    dismissed: &HashSet<String>,
+) -> Vec<Video> {
     let mut seen = HashSet::new();
     videos
         .into_iter()
@@ -178,17 +187,23 @@ pub fn filter_candidates(videos: Vec<Video>, profile: &Profile, dismissed: &Hash
             if profile.hidden_channels.contains(&video.channel_id) {
                 return false;
             }
-            if let Some(topic) = &video.category_id {
-                if profile.disliked_topics.contains(topic) {
-                    return false;
-                }
+            if let Some(topic) = &video.category_id
+                && profile.disliked_topics.contains(topic)
+            {
+                return false;
             }
             true
         })
         .collect()
 }
 
-pub fn rank(mut candidates: Vec<Video>, profile: &Profile, signals: &WatchSignals, feedback: &FeedbackSignals, options: &RankOptions) -> Vec<Video> {
+pub fn rank(
+    mut candidates: Vec<Video>,
+    profile: &Profile,
+    signals: &WatchSignals,
+    feedback: &FeedbackSignals,
+    options: &RankOptions,
+) -> Vec<Video> {
     let mut scored: Vec<(f32, Video)> = candidates
         .drain(..)
         .map(|video| {
@@ -225,7 +240,14 @@ pub fn rank(mut candidates: Vec<Video>, profile: &Profile, signals: &WatchSignal
     ranked
 }
 
-pub fn personalize(videos: Vec<Video>, profile: &Profile, signals: &WatchSignals, feedback: &FeedbackSignals, dismissed: &HashSet<String>, options: &RankOptions) -> Vec<Video> {
+pub fn personalize(
+    videos: Vec<Video>,
+    profile: &Profile,
+    signals: &WatchSignals,
+    feedback: &FeedbackSignals,
+    dismissed: &HashSet<String>,
+    options: &RankOptions,
+) -> Vec<Video> {
     let candidates = filter_candidates(videos, profile, dismissed);
     rank(candidates, profile, signals, feedback, options)
 }
@@ -251,8 +273,16 @@ mod tests {
     #[test]
     fn weights_sum_to_one() {
         let w = DEFAULT_WEIGHTS;
-        let sum = w.topic + w.channel + w.history_similarity + w.freshness + w.discovery + w.explicit_feedback;
-        assert!((sum - 1.0).abs() < 1e-6, "spec weights must sum to 1.0, got {sum}");
+        let sum = w.topic
+            + w.channel
+            + w.history_similarity
+            + w.freshness
+            + w.discovery
+            + w.explicit_feedback;
+        assert!(
+            (sum - 1.0).abs() < 1e-6,
+            "spec weights must sum to 1.0, got {sum}"
+        );
     }
 
     #[test]
@@ -293,23 +323,63 @@ mod tests {
             channel_weights: [("UC1".to_string(), 9.0)].into_iter().collect(),
             ..Default::default()
         };
-        let options = RankOptions { now_unix: now(), ..Default::default() };
-        let neutral = recommendation_score(&base, &neutral_profile, &WatchSignals::default(), &FeedbackSignals::default(), &options);
-        let tuned = recommendation_score(&base, &tuned_profile, &WatchSignals::default(), &FeedbackSignals::default(), &options);
-        assert!(tuned > neutral, "preferred topic/channel must raise the score: {tuned} > {neutral}");
-        assert!(tuned <= 1.0 + 1e-6, "scores are normalized to 0..1, got {tuned}");
+        let options = RankOptions {
+            now_unix: now(),
+            ..Default::default()
+        };
+        let neutral = recommendation_score(
+            &base,
+            &neutral_profile,
+            &WatchSignals::default(),
+            &FeedbackSignals::default(),
+            &options,
+        );
+        let tuned = recommendation_score(
+            &base,
+            &tuned_profile,
+            &WatchSignals::default(),
+            &FeedbackSignals::default(),
+            &options,
+        );
+        assert!(
+            tuned > neutral,
+            "preferred topic/channel must raise the score: {tuned} > {neutral}"
+        );
+        assert!(
+            tuned <= 1.0 + 1e-6,
+            "scores are normalized to 0..1, got {tuned}"
+        );
     }
 
     #[test]
     fn history_similarity_uses_watch_counts() {
-        let history = vec![video("h1", "UC1", None, None), video("h2", "UC1", None, None), video("h3", "UC2", None, None)];
+        let history = vec![
+            video("h1", "UC1", None, None),
+            video("h2", "UC1", None, None),
+            video("h3", "UC2", None, None),
+        ];
         let signals = WatchSignals::from_history(&history);
         assert_eq!(signals.total_watched, 3);
         let candidate_same = video("c", "UC1", None, None);
         let candidate_other = video("d", "UC9", None, None);
-        let options = RankOptions { now_unix: now(), ..Default::default() };
-        let same = recommendation_score(&candidate_same, &Profile::default(), &signals, &FeedbackSignals::default(), &options);
-        let other = recommendation_score(&candidate_other, &Profile::default(), &signals, &FeedbackSignals::default(), &options);
+        let options = RankOptions {
+            now_unix: now(),
+            ..Default::default()
+        };
+        let same = recommendation_score(
+            &candidate_same,
+            &Profile::default(),
+            &signals,
+            &FeedbackSignals::default(),
+            &options,
+        );
+        let other = recommendation_score(
+            &candidate_other,
+            &Profile::default(),
+            &signals,
+            &FeedbackSignals::default(),
+            &options,
+        );
         assert!(same > other, "channels from watch history rank higher");
     }
 
@@ -318,10 +388,31 @@ mod tests {
         let mut feedback = FeedbackSignals::default();
         feedback.positive.insert("loved".into());
         feedback.negative.insert("dismissed".into());
-        let options = RankOptions { now_unix: now(), ..Default::default() };
-        let loved = recommendation_score(&video("loved", "UC1", None, None), &Profile::default(), &WatchSignals::default(), &feedback, &options);
-        let neutral = recommendation_score(&video("unknown", "UC1", None, None), &Profile::default(), &WatchSignals::default(), &FeedbackSignals::default(), &options);
-        let dismissed = recommendation_score(&video("dismissed", "UC1", None, None), &Profile::default(), &WatchSignals::default(), &feedback, &options);
+        let options = RankOptions {
+            now_unix: now(),
+            ..Default::default()
+        };
+        let loved = recommendation_score(
+            &video("loved", "UC1", None, None),
+            &Profile::default(),
+            &WatchSignals::default(),
+            &feedback,
+            &options,
+        );
+        let neutral = recommendation_score(
+            &video("unknown", "UC1", None, None),
+            &Profile::default(),
+            &WatchSignals::default(),
+            &FeedbackSignals::default(),
+            &options,
+        );
+        let dismissed = recommendation_score(
+            &video("dismissed", "UC1", None, None),
+            &Profile::default(),
+            &WatchSignals::default(),
+            &feedback,
+            &options,
+        );
         assert!(loved > neutral);
         assert!(neutral > dismissed);
     }
@@ -330,9 +421,24 @@ mod tests {
     fn freshness_decays_with_age() {
         let fresh = video("f", "UC1", None, Some("2026-12-01T00:00:00Z"));
         let old = video("o", "UC1", None, Some("2020-01-01T00:00:00Z"));
-        let options = RankOptions { now_unix: now(), ..Default::default() };
-        let fresh_score = recommendation_score(&fresh, &Profile::default(), &WatchSignals::default(), &FeedbackSignals::default(), &options);
-        let old_score = recommendation_score(&old, &Profile::default(), &WatchSignals::default(), &FeedbackSignals::default(), &options);
+        let options = RankOptions {
+            now_unix: now(),
+            ..Default::default()
+        };
+        let fresh_score = recommendation_score(
+            &fresh,
+            &Profile::default(),
+            &WatchSignals::default(),
+            &FeedbackSignals::default(),
+            &options,
+        );
+        let old_score = recommendation_score(
+            &old,
+            &Profile::default(),
+            &WatchSignals::default(),
+            &FeedbackSignals::default(),
+            &options,
+        );
         assert!(fresh_score > old_score);
     }
 
@@ -347,13 +453,22 @@ mod tests {
             discovery_ratio: 0.10,
             now_unix: now(),
         };
-        let ranked = rank(candidates, &Profile::default(), &WatchSignals::default(), &FeedbackSignals::default(), &options);
+        let ranked = rank(
+            candidates,
+            &Profile::default(),
+            &WatchSignals::default(),
+            &FeedbackSignals::default(),
+            &options,
+        );
         let same_channel_first_n = ranked
             .iter()
             .take(4)
             .filter(|v| v.channel_id == "UC_same")
             .count();
-        assert!(same_channel_first_n <= 3, "no more than max_per_channel in a row: {same_channel_first_n}");
+        assert!(
+            same_channel_first_n <= 3,
+            "no more than max_per_channel in a row: {same_channel_first_n}"
+        );
         assert_eq!(ranked.len(), 10, "deferred items are appended, not dropped");
     }
 
@@ -370,11 +485,28 @@ mod tests {
             video("misc1", "UC_b", Some("20"), Some("2026-11-25T00:00:00Z")),
             video("music2", "UC_c", Some("10"), Some("2026-11-01T00:00:00Z")),
         ];
-        let options = RankOptions { now_unix: now(), ..Default::default() };
-        let ranked = personalize(candidates, &profile, &WatchSignals::default(), &FeedbackSignals::default(), &HashSet::new(), &options);
+        let options = RankOptions {
+            now_unix: now(),
+            ..Default::default()
+        };
+        let ranked = personalize(
+            candidates,
+            &profile,
+            &WatchSignals::default(),
+            &FeedbackSignals::default(),
+            &HashSet::new(),
+            &options,
+        );
         let ids: Vec<&str> = ranked.iter().map(|v| v.id.as_str()).collect();
         assert!(!ids.contains(&"bad"), "hidden channel filtered");
-        assert_eq!(ids.first(), Some(&"music1"), "topic weight + freshness rank first");
-        assert!(ids.contains(&"misc1"), "diversity: other topics still shown");
+        assert_eq!(
+            ids.first(),
+            Some(&"music1"),
+            "topic weight + freshness rank first"
+        );
+        assert!(
+            ids.contains(&"misc1"),
+            "diversity: other topics still shown"
+        );
     }
 }

@@ -1,6 +1,7 @@
 pub mod cache;
 pub mod favorites;
 pub mod history;
+pub mod preferences;
 pub mod settings;
 
 use std::path::Path;
@@ -63,16 +64,20 @@ CREATE TABLE IF NOT EXISTS search_history (
     use_count INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_search_history_used ON search_history(last_used_at DESC);
+ALTER TABLE history ADD COLUMN completion_rate REAL NOT NULL DEFAULT 0;
 ",
 ];
 
 fn migrate(conn: &rusqlite::Connection) -> Result<()> {
-    let current: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0)).map_err(map_err)?;
+    let current: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(map_err)?;
     for (index, script) in MIGRATIONS.iter().enumerate() {
         let version = (index + 1) as i64;
         if current < version {
             conn.execute_batch(script).map_err(map_err)?;
-            conn.pragma_update(None, "user_version", version).map_err(map_err)?;
+            conn.pragma_update(None, "user_version", version)
+                .map_err(map_err)?;
         }
     }
     Ok(())

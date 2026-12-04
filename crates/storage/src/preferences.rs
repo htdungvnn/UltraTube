@@ -42,7 +42,11 @@ impl Database {
                 "INSERT INTO topic_preferences (topic_id, weight, updated_at)
                  VALUES (?1, ?2, ?3)
                  ON CONFLICT(topic_id) DO UPDATE SET weight = ?2, updated_at = ?3",
-                rusqlite::params![topic_id, if disliked { -1.0 } else { 0.0 }, super::now_unix()],
+                rusqlite::params![
+                    topic_id,
+                    if disliked { -1.0 } else { 0.0 },
+                    super::now_unix()
+                ],
             )?;
             Ok(())
         })
@@ -93,7 +97,9 @@ impl Database {
                 "SELECT DISTINCT video_id FROM recommendation_feedback
                  WHERE feedback_type = ?1 ORDER BY created_at DESC LIMIT ?2",
             )?;
-            let rows = stmt.query_map(rusqlite::params![feedback_type, limit], |row| row.get::<_, String>(0))?;
+            let rows = stmt.query_map(rusqlite::params![feedback_type, limit], |row| {
+                row.get::<_, String>(0)
+            })?;
             rows.collect()
         })
     }
@@ -118,10 +124,9 @@ impl Database {
 
     pub fn search_history_recent(&self, limit: u32) -> Result<Vec<String>> {
         self.with_conn(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT query FROM search_history ORDER BY last_used_at DESC LIMIT ?1",
-            )?;
-            let rows = stmt.query_map([limit], |row| row.get::<_, String>(0))?;
+            let mut stmt = conn
+                .prepare("SELECT query FROM search_history ORDER BY last_used_at DESC LIMIT ?1")?;
+            let rows = stmt.query_map([limit as i64], |row| row.get::<_, String>(0))?;
             rows.collect()
         })
     }
@@ -133,7 +138,7 @@ impl Database {
                 "SELECT topic_id, weight FROM topic_preferences
                  ORDER BY updated_at DESC LIMIT ?1",
             )?;
-            let rows = stmt.query_map([MAX_PROFILE_ENTRIES], |row| {
+            let rows = stmt.query_map([MAX_PROFILE_ENTRIES as i64], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, f64>(1)?))
             })?;
             for row in rows {
@@ -148,7 +153,7 @@ impl Database {
                 "SELECT channel_id, weight, hidden FROM channel_preferences
                  ORDER BY updated_at DESC LIMIT ?1",
             )?;
-            let rows = stmt.query_map([MAX_PROFILE_ENTRIES], |row| {
+            let rows = stmt.query_map([MAX_PROFILE_ENTRIES as i64], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, f64>(1)?,
@@ -224,7 +229,8 @@ mod tests {
 
         db.search_history_record("rust").expect("record");
         db.search_history_record("rust").expect("record again");
-        db.search_history_record("  slint  ").expect("trimmed record");
+        db.search_history_record("  slint  ")
+            .expect("trimmed record");
         let recent = db.search_history_recent(10).expect("recent");
         assert_eq!(recent.len(), 2);
         assert_eq!(recent[0], "rust");
@@ -237,7 +243,8 @@ mod tests {
         let db = Database::open_in_memory().expect("db");
         db.topic_weight_add("10", 1.0).expect("add");
         db.channel_set_hidden("UC123", true).expect("hide");
-        db.record_feedback("dQw4w9WgXcQ", FEEDBACK_FAVORITE).expect("fb");
+        db.record_feedback("dQw4w9WgXcQ", FEEDBACK_FAVORITE)
+            .expect("fb");
         db.search_history_record("rust").expect("search");
         db.reset_recommendations().expect("reset");
         let profile = db.preference_profile().expect("profile");

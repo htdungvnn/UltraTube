@@ -5,9 +5,7 @@ use std::sync::mpsc::Sender;
 use ultratube_core::{Error, Result};
 use ultratube_resolver::ResolvedSource;
 
-use super::engine::{
-    decode_label, stats_label, PlaybackState, PlaybackStats, PlayerCommand, PlayerEvent,
-};
+use super::engine::{PlaybackState, PlaybackStats, PlayerCommand, PlayerEvent, decode_label};
 
 const MPV_FORMAT_STRING: c_int = 1;
 const MPV_FORMAT_FLAG: c_int = 3;
@@ -67,11 +65,6 @@ struct MpvEventEndFile {
     error: c_int,
 }
 
-#[derive(Clone, Copy)]
-struct MpvCtx(*mut c_void);
-
-unsafe impl Send for MpvCtx {}
-
 pub struct MpvEngine {
     ctx: *mut c_void,
     event_thread: Option<std::thread::JoinHandle<()>>,
@@ -129,11 +122,11 @@ impl MpvEngine {
         &self,
         events: Sender<PlayerEvent>,
     ) -> Result<std::thread::JoinHandle<()>> {
-        let ctx = MpvCtx(self.ctx);
+        let ctx_addr = self.ctx as usize;
         std::thread::Builder::new()
             .name("ultratube-mpv-events".into())
             .spawn(move || {
-                let MpvCtx(ctx) = ctx;
+                let ctx = ctx_addr as *mut c_void;
                 event_loop(ctx, events)
             })
             .map_err(|e| Error::Playback(e.to_string()))
@@ -214,6 +207,16 @@ impl MpvEngine {
             self.set_property_string("referrer", referrer)?;
         }
         self.command(&["loadfile", source.video_url.as_str(), "replace"])
+    }
+
+    pub fn shutdown(&mut self) {
+        if !self.ctx.is_null() {
+            unsafe { mpv_terminate_destroy(self.ctx) };
+            self.ctx = std::ptr::null_mut();
+        }
+        if let Some(handle) = self.event_thread.take() {
+            let _ = handle.join();
+        }
     }
 
     pub fn execute(&mut self, command: &PlayerCommand) -> Result<()> {
@@ -353,8 +356,4 @@ fn event_loop(ctx: *mut c_void, events: Sender<PlayerEvent>) {
 
 pub fn shutdown_hint() -> &'static str {
     "libmpv resources are released on Drop via mpv_terminate_destroy"
-}
-
-pub fn stats_hint() -> &'static str {
-    stats_label(&PlaybackStats::default())
 }

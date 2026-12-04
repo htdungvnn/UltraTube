@@ -19,6 +19,8 @@ pub struct Video {
     #[serde(default)]
     pub view_count: Option<u64>,
     #[serde(default)]
+    pub category_id: Option<String>,
+    #[serde(default)]
     pub live: bool,
 }
 
@@ -62,7 +64,10 @@ pub fn format_duration(secs: u64) -> String {
 
 pub fn format_count(n: u64) -> String {
     if n >= 1_000_000_000 {
-        format!("{}B", trim_zero(format!("{:.1}", n as f64 / 1_000_000_000.0)))
+        format!(
+            "{}B",
+            trim_zero(format!("{:.1}", n as f64 / 1_000_000_000.0))
+        )
     } else if n >= 1_000_000 {
         format!("{}M", trim_zero(format!("{:.1}", n as f64 / 1_000_000.0)))
     } else if n >= 1_000 {

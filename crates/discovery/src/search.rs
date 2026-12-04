@@ -126,6 +126,8 @@ pub(crate) struct Snippet {
     channel_title: Option<String>,
     #[serde(rename = "publishedAt", default)]
     published_at: Option<String>,
+    #[serde(rename = "categoryId", default)]
+    category_id: Option<String>,
     #[serde(default)]
     thumbnails: Thumbnails,
 }
@@ -183,6 +185,7 @@ impl VideoItemResponse {
                 self.content_details.duration.as_deref().unwrap_or(""),
             ),
             view_count: self.statistics.view_count.and_then(|v| v.parse().ok()),
+            category_id: self.snippet.category_id,
             live: published_at.is_none(),
         }
     }

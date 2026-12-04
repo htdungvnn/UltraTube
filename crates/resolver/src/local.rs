@@ -84,9 +84,7 @@ mod tests {
 
     #[test]
     fn missing_file_is_typed_failure() {
-        let err = resolve(MediaSource::LocalFile("/nonexistent/nope.mp4".into()))
-            .err()
-            .expect("err");
+        let err = resolve(MediaSource::LocalFile("/nonexistent/nope.mp4".into())).expect_err("err");
         assert!(matches!(
             err,
             ResolveError::Failed {
@@ -98,9 +96,7 @@ mod tests {
 
     #[test]
     fn directories_rejected() {
-        let err = resolve(MediaSource::LocalFile("/tmp".into()))
-            .err()
-            .expect("err");
+        let err = resolve(MediaSource::LocalFile("/tmp".into())).expect_err("err");
         assert!(matches!(
             err,
             ResolveError::Failed {

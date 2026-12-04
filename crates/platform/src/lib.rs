@@ -58,9 +58,8 @@ mod tests {
 
     #[test]
     fn rss_reporting_is_labeled_honestly() {
-        match resident_memory_bytes() {
-            Some(bytes) => assert!(bytes > 0, "rss must be positive when measurable"),
-            None => assert!(true, "unavailable metrics are reported as None, never estimated"),
+        if let Some(bytes) = resident_memory_bytes() {
+            assert!(bytes > 0, "rss must be positive when measurable");
         }
     }
 

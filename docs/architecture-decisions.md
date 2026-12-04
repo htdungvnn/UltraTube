@@ -141,3 +141,54 @@ mpv's own counters are measurements, not estimates.
 host); macOS/Windows RSS adapters return `None` until they are implemented and
 validated on target hardware, and the UI says so. No diagnostic history is
 retained (bounded: one line of current state).
+
+## ADR-009: Local rule-based recommendation engine
+
+**Decision.** Personalized Explore is computed entirely on-device with a
+rule-based ranker (`crates/core/src/recommend.rs`) implementing the scoring
+formula from `docs/personalization_v1.0.md` section 7
+(0.30 topic + 0.20 channel + 0.15 watch-history similarity + 0.15 freshness +
+0.10 discovery + 0.10 explicit feedback; weights are initial configuration,
+not validated optima). Candidates are the popular-videos page the app already
+fetches — no extra quota spend per refresh — filtered against hidden
+channels, disliked topics, dismissed videos and duplicates, then ranked with
+a per-channel cap (3) and a 10% discovery reserve. Ranking runs in
+`spawn_blocking`, on demand only.
+
+**Why.** The personalization spec forbids ML models and cloud recommendation
+services in v1.0, requires a bounded incremental local profile, and demands
+the recommendation path stay quota-aware. Reranking the existing discovery
+response costs zero extra API units and keeps ranking < 50 ms trivially
+(bounded candidate pool of ~50 items).
+
+**Consequences.** Topics are YouTube category IDs (search results do not
+carry categories; topic signals accrue from Explore/watch metadata paths).
+The preference profile lives in SQLite (`topic_preferences`,
+`channel_preferences`, `recommendation_feedback`, `search_history`) via the
+v2 migration, bounded to 200 entries per table, resettable from Settings.
+Behavioral signals (watch feedback, channel/topic weight bumps on open) are
+small incremental upserts — never a profile rebuild. When personalization is
+disabled or the profile has no signal, Explore falls back to raw trending
+order (cold start behavior per spec section 6).
+
+## ADR-010: Optional SponsorBlock integration
+
+**Decision.** SponsorBlock support is optional and off-path by default:
+segments are fetched once per YouTube playback start (never polled), held in
+a bounded in-memory controller, and consumed through the existing playback
+position events. Three skip modes exist — Disabled / Manual (default, shows a
+skip button when a segment is active or within 5 s) / Automatic (seeks past
+active segments). Playback never blocks or fails because SponsorBlock is
+unavailable; failures simply leave no segments.
+
+**Why.** `docs/personalization_v1.0.md` section 4 requires optional
+integration, manual default, event-driven consumption without polling, and
+caching "within permitted limits" — one in-flight request per playback start
+is the minimal footprint.
+
+**Consequences.** Direct-stream playback does not interact with the official
+YouTube advertising player; we do not guarantee ad-free playback and do not
+bypass DRM or authentication (see `docs/compliance.md`). Segment categories
+are restricted to the service's actual set (sponsor, intro, outro, selfpromo,
+interaction, preview); unknown categories from the API are stored but only
+the configured set is acted upon.

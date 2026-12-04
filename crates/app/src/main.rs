@@ -4,15 +4,17 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use std::cell::Cell;
 use ultratube_core::config::{Config, PerformanceMode};
-use ultratube_core::errors::Error as CoreError;
 use ultratube_core::models::{Category, Video, format_duration, validate_video_id};
 use ultratube_core::recommend::{
     FeedbackSignals, Profile as RecProfile, RankOptions, WatchSignals, personalize,
 };
 use ultratube_discovery::client::Client;
 use ultratube_discovery::sponsorblock::SkipController;
-use ultratube_discovery::{ExploreParams, SearchParams, SponsorBlockClient, SkipMode, explore, search};
+use ultratube_discovery::{
+    ExploreParams, SearchParams, SkipMode, SponsorBlockClient, explore, search,
+};
 use ultratube_playback::engine::PlayerCommand;
 #[cfg(feature = "native-playback")]
 use ultratube_playback::engine::{PlaybackState, PlayerEvent};
@@ -22,7 +24,6 @@ use ultratube_resolver::{
 use ultratube_storage::Database;
 use ultratube_storage::cache::{BoundedDiskCache, cache_key};
 use ultratube_storage::preferences;
-use std::cell::Cell;
 
 #[cfg(feature = "native-playback")]
 use ultratube_playback::engine::stats_label;
@@ -321,8 +322,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .map(str::to_string)
                 .collect()
         })
-        .unwrap_or_else(|| ultratube_discovery::sponsorblock::DEFAULT_CATEGORIES.iter().map(|c| c.to_string()).collect());
-    let sponsorblock = Arc::new(SponsorBlockClient::new(config.http_timeout, sponsorblock_categories)?);
+        .unwrap_or_else(|| {
+            ultratube_discovery::sponsorblock::DEFAULT_CATEGORIES
+                .iter()
+                .map(|c| c.to_string())
+                .collect()
+        });
+    let sponsorblock = Arc::new(SponsorBlockClient::new(
+        config.http_timeout,
+        sponsorblock_categories,
+    )?);
     let region = stored_region
         .filter(|r| r.len() == 2 && r.chars().all(|c| c.is_ascii_alphabetic()))
         .unwrap_or_else(|| config.region_code.clone());
@@ -344,7 +353,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_history_enabled(history_enabled);
     ui.set_search_history_enabled(search_history_enabled);
     ui.set_sponsorblock_enabled(sponsorblock_enabled);
-    ui.set_sponsorblock_mode_index(sponsorblock_mode.index());
+    ui.set_sponsorblock_mode_index(sponsorblock_mode.index() as i32);
     ui.set_region_code(region.clone().into());
     ui.set_player_volume(1.0);
 
@@ -504,6 +513,70 @@ fn wire_home(app: &Rc<App>) {
             .expect("ui alive during wiring")
             .on_open_video(move |item| open_video(&app, &item));
     }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_home_mode_changed(move |index| {
+                app.home_trending.set(index == 1);
+                render_home(&app);
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_not_interested(move |item| {
+                let video = video_from_item(&item);
+                let video_id = video.id.clone();
+                let db = app.db.clone();
+                let rt = app.rt.clone();
+                rt.spawn(async move {
+                    let _ = tokio::task::spawn_blocking(move || {
+                        db.record_feedback(&video_id, preferences::FEEDBACK_NOT_INTERESTED)
+                    })
+                    .await;
+                });
+                app.home_source.borrow_mut().retain(|v| v.id != video.id);
+                render_home(&app);
+                if let Some(ui) = app.ui.upgrade() {
+                    set_status(&ui, "Marked as not interested.");
+                }
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
+            .on_hide_channel(move |item| {
+                let video = video_from_item(&item);
+                let channel = video.channel_id.clone();
+                let video_id = video.id.clone();
+                let channel_for_task = channel.clone();
+                let db = app.db.clone();
+                let rt = app.rt.clone();
+                rt.spawn(async move {
+                    let _ = tokio::task::spawn_blocking(move || -> ultratube_core::Result<()> {
+                        db.record_feedback(&video_id, preferences::FEEDBACK_HIDE_CHANNEL)?;
+                        if !channel_for_task.is_empty() {
+                            db.channel_set_hidden(&channel_for_task, true)?;
+                        }
+                        Ok(())
+                    })
+                    .await;
+                });
+                app.home_source
+                    .borrow_mut()
+                    .retain(|v| v.channel_id != channel);
+                render_home(&app);
+                if let Some(ui) = app.ui.upgrade() {
+                    set_status(&ui, "Channel hidden from Explore.");
+                }
+            });
+    }
 }
 
 fn refresh_categories(app: &Rc<App>) {
@@ -579,7 +652,9 @@ fn finish_home(
                 .borrow_mut()
                 .insert(ListKind::Home, page.next_page_token.clone());
             if append {
-                app.home_source.borrow_mut().extend(page.items.iter().cloned());
+                app.home_source
+                    .borrow_mut()
+                    .extend(page.items.iter().cloned());
             } else {
                 *app.home_source.borrow_mut() = page.items.clone();
             }
@@ -631,7 +706,13 @@ fn rank_home(
     if trending || !personalization {
         return Ok(videos);
     }
-    let profile = db.preference_profile()?;
+    let stored = db.preference_profile()?;
+    let profile = RecProfile {
+        topic_weights: stored.topic_weights.clone(),
+        channel_weights: stored.channel_weights.clone(),
+        hidden_channels: stored.hidden_channels.clone(),
+        disliked_topics: stored.disliked_topics.clone(),
+    };
     if !profile.has_signal() {
         return Ok(videos);
     }
@@ -657,12 +738,7 @@ fn rank_home(
         now_unix: now_unix(),
     };
     Ok(personalize(
-        videos,
-        &profile,
-        &signals,
-        &feedback,
-        &dismissed,
-        &options,
+        videos, &profile, &signals, &feedback, &dismissed, &options,
     ))
 }
 
@@ -787,6 +863,15 @@ fn run_search(app: &Rc<App>, query: String, token: Option<String>, append: bool)
     let client = app.client.clone();
     let region = app.region.borrow().clone();
     let rt = app.rt.clone();
+    if app.search_history_enabled.get() {
+        let db = app.db.clone();
+        let query_for_history = query.clone();
+        rt.spawn(async move {
+            let _ =
+                tokio::task::spawn_blocking(move || db.search_history_record(&query_for_history))
+                    .await;
+        });
+    }
     rt.spawn(async move {
         let params = SearchParams {
             query,
@@ -1146,6 +1231,9 @@ fn wire_player(app: &Rc<App>) {
             .expect("ui alive during wiring")
             .on_player_back(move || {
                 let back = *app.page_before_player.borrow();
+                if let Some(ui) = app.ui.upgrade() {
+                    flush_watch_progress(&app, &ui, false);
+                }
                 playback_stop(&app);
                 *app.current_video.borrow_mut() = None;
                 if let Some(ui) = app.ui.upgrade() {
@@ -1263,6 +1351,21 @@ fn wire_player(app: &Rc<App>) {
         app.ui
             .upgrade()
             .expect("ui alive during wiring")
+            .on_skip_segment(move || {
+                let target = app.skip_target.get();
+                if target > 0.0 {
+                    player_command(&app, PlayerCommand::SeekSeconds(target));
+                    if let Some(ui) = app.ui.upgrade() {
+                        ui.set_player_skip_available(false);
+                    }
+                }
+            });
+    }
+    {
+        let app = Rc::clone(app);
+        app.ui
+            .upgrade()
+            .expect("ui alive during wiring")
             .on_open_local_file(move || {
                 let Some(ui) = app.ui.upgrade() else { return };
                 let path = ui.get_player_open_path().trim().to_string();
@@ -1328,17 +1431,66 @@ fn open_video(app: &Rc<App>, item: &VideoItem) {
         ui.set_player_state_text("Invalid video id.".into());
     }
 
-    let entry = ultratube_storage::history::HistoryEntry::from(&video);
-    let db = app.db.clone();
-    let rt = app.rt.clone();
-    rt.spawn(async move {
-        let result = tokio::task::spawn_blocking(move || db.history_upsert(&entry)).await;
-        if let Err(e) =
-            result.unwrap_or_else(|e| Err(ultratube_core::Error::Storage(e.to_string())))
-        {
-            tracing::warn!(error = %e, "history write failed");
-        }
-    });
+    if app.personalization.get() {
+        let db = app.db.clone();
+        let rt = app.rt.clone();
+        let channel = video.channel_id.clone();
+        let video_id = video.id.clone();
+        let category = video.category_id.clone();
+        rt.spawn(async move {
+            let _ = tokio::task::spawn_blocking(move || -> ultratube_core::Result<()> {
+                if !channel.is_empty() {
+                    let _ = db.channel_weight_add(&channel, 0.1);
+                }
+                if let Some(category) = category {
+                    let _ = db.topic_weight_add(&category, 0.2);
+                }
+                let _ = db.record_feedback(&video_id, preferences::FEEDBACK_WATCHED);
+                Ok(())
+            })
+            .await;
+        });
+    }
+
+    *app.skip_controller.borrow_mut() = None;
+    app.skip_target.set(0.0);
+    if let Some(ui) = app.ui.upgrade() {
+        ui.set_player_skip_available(false);
+        ui.set_player_skip_label("".into());
+    }
+    if is_youtube && app.sponsorblock_enabled.get() {
+        let sponsorblock = app.sponsorblock.clone();
+        let video_id = video.id.clone();
+        let rt = app.rt.clone();
+        rt.spawn(async move {
+            let result = sponsorblock.segments(&video_id).await;
+            let _ = slint::invoke_from_event_loop(move || {
+                with_app(|app| match result {
+                    Ok(segments) if !segments.is_empty() => {
+                        *app.skip_controller.borrow_mut() =
+                            Some(SkipController::new(segments, &[]));
+                    }
+                    _ => {
+                        *app.skip_controller.borrow_mut() = None;
+                    }
+                });
+            });
+        });
+    }
+
+    if app.history_enabled.get() {
+        let entry = ultratube_storage::history::HistoryEntry::from(&video);
+        let db = app.db.clone();
+        let rt = app.rt.clone();
+        rt.spawn(async move {
+            let result = tokio::task::spawn_blocking(move || db.history_upsert(&entry)).await;
+            if let Err(e) =
+                result.unwrap_or_else(|e| Err(ultratube_core::Error::Storage(e.to_string())))
+            {
+                tracing::warn!(error = %e, "history write failed");
+            }
+        });
+    }
 }
 
 fn playback_start(app: &Rc<App>, source: MediaSource) {
@@ -1412,12 +1564,9 @@ fn ensure_engine(app: &App) -> ultratube_core::Result<()> {
         return Ok(());
     }
     let (tx, rx) = std::sync::mpsc::channel::<PlayerEvent>();
-    let wid = app
-        .ui
-        .upgrade()
-        .and_then(|ui| {
-            ultratube_platform::mpv_wid_from_window_handle(&ui.window().window_handle()).ok()
-        });
+    let wid = app.ui.upgrade().and_then(|ui| {
+        ultratube_platform::mpv_wid_from_window_handle(&ui.window().window_handle()).ok()
+    });
     let engine = MpvEngine::new(tx, wid)?;
     spawn_event_forwarder(rx);
     app.player.borrow_mut().engine = Some(engine);
@@ -1445,10 +1594,10 @@ fn player_command(app: &App, command: PlayerCommand) {
     #[cfg(feature = "native-playback")]
     {
         let mut player = app.player.borrow_mut();
-        if let Some(engine) = player.engine.as_mut() {
-            if let Err(e) = engine.execute(&command) {
-                tracing::debug!(error = %e, "player command failed");
-            }
+        if let Some(engine) = player.engine.as_mut()
+            && let Err(e) = engine.execute(&command)
+        {
+            tracing::debug!(error = %e, "player command failed");
         }
     }
     #[cfg(not(feature = "native-playback"))]
@@ -1490,10 +1639,15 @@ fn apply_player_event(app: &App, event: PlayerEvent) {
             };
             ui.set_player_state_text(label.into());
             ui.set_player_playing(playing);
+            if state == PlaybackState::Ended {
+                flush_watch_progress(app, &ui, true);
+            }
         }
         PlayerEvent::PositionChanged(position) => {
             ui.set_player_position(position as f32);
             ui.set_player_position_text(format_duration(position.max(0.0) as u64).into());
+            app.pending_position.set(position);
+            apply_sponsorblock(app, &ui, position);
         }
         PlayerEvent::DurationChanged(duration) => {
             ui.set_player_duration(duration as f32);
@@ -1508,6 +1662,71 @@ fn apply_player_event(app: &App, event: PlayerEvent) {
             ui.set_player_stats_text(stats_label(&stats).into());
         }
     }
+}
+
+#[cfg(feature = "native-playback")]
+fn apply_sponsorblock(app: &App, ui: &AppWindow, position: f64) {
+    let _ = ui;
+    let controller = app.skip_controller.borrow();
+    let Some(controller) = controller.as_ref() else {
+        return;
+    };
+    match app.sponsorblock_mode.get() {
+        SkipMode::Disabled => {}
+        SkipMode::Manual => {
+            let inside = controller.segment_at(position).is_some();
+            let upcoming = controller.upcoming_within(position, 5.0).is_some();
+            if let Some(segment) = controller.segment_at(position) {
+                app.skip_target.set(segment.end_secs);
+            } else if let Some(segment) = controller.upcoming_within(position, 5.0) {
+                app.skip_target.set(segment.end_secs);
+            }
+            ui.set_player_skip_available(inside || upcoming);
+        }
+        SkipMode::Automatic => {
+            if let Some(end) = controller.next_action(position) {
+                ui.set_player_skip_available(false);
+                app.skip_target.set(0.0);
+                player_command(app, PlayerCommand::SeekSeconds(end + 0.05));
+                if let Some(ui) = app.ui.upgrade() {
+                    set_status(&ui, "Skipped a reported segment.");
+                }
+            }
+        }
+    }
+}
+
+fn flush_watch_progress(app: &App, ui: &AppWindow, completed: bool) {
+    if !app.history_enabled.get() {
+        return;
+    }
+    let Some(video) = app.current_video.borrow().clone() else {
+        return;
+    };
+    let position = app.pending_position.get();
+    let duration = ui.get_player_position().max(ui.get_player_duration()) as f64;
+    let total = if duration > 0.0 {
+        duration
+    } else {
+        video.duration_secs.unwrap_or(0) as f64
+    };
+    let completion = if total > 0.0 {
+        (position / total).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+    let mut entry = ultratube_storage::history::HistoryEntry::from(&video);
+    entry.position_secs = position.max(0.0) as i64;
+    if completed {
+        entry.position_secs = 0;
+    }
+    let db = app.db.clone();
+    let rt = app.rt.clone();
+    rt.spawn(async move {
+        let _ =
+            tokio::task::spawn_blocking(move || db.history_upsert_completion(&entry, completion))
+                .await;
+    });
 }
 
 fn resolve_error_label(error: &ResolveError) -> String {
@@ -1723,6 +1942,143 @@ fn wire_settings(app: &Rc<App>, ui: &AppWindow) {
             } else {
                 app.diagnostics_timer.stop();
             }
+        });
+    }
+
+    {
+        let app = Rc::clone(app);
+        ui.on_set_personalization_enabled(move |enabled| {
+            app.personalization.set(enabled);
+            let db = app.db.clone();
+            let rt = app.rt.clone();
+            let stored = if enabled { "1" } else { "0" }.to_string();
+            rt.spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || {
+                    db.settings_set("personalization_enabled", &stored)
+                })
+                .await;
+            });
+            render_home(&app);
+        });
+    }
+
+    {
+        let app = Rc::clone(app);
+        ui.on_set_history_enabled(move |enabled| {
+            app.history_enabled.set(enabled);
+            let db = app.db.clone();
+            let rt = app.rt.clone();
+            let stored = if enabled { "1" } else { "0" }.to_string();
+            rt.spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || {
+                    db.settings_set("history_enabled", &stored)
+                })
+                .await;
+            });
+        });
+    }
+
+    {
+        let app = Rc::clone(app);
+        ui.on_set_search_history_enabled(move |enabled| {
+            app.search_history_enabled.set(enabled);
+            let db = app.db.clone();
+            let rt = app.rt.clone();
+            let stored = if enabled { "1" } else { "0" }.to_string();
+            rt.spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || {
+                    db.settings_set("search_history_enabled", &stored)
+                })
+                .await;
+            });
+        });
+    }
+
+    {
+        let app = Rc::clone(app);
+        ui.on_set_sponsorblock_enabled(move |enabled| {
+            app.sponsorblock_enabled.set(enabled);
+            let db = app.db.clone();
+            let rt = app.rt.clone();
+            let stored = if enabled { "1" } else { "0" }.to_string();
+            rt.spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || {
+                    db.settings_set("sponsorblock_enabled", &stored)
+                })
+                .await;
+            });
+        });
+    }
+
+    {
+        let app = Rc::clone(app);
+        ui.on_set_sponsorblock_mode(move |index| {
+            let mode = SkipMode::ALL
+                .get(index.max(0) as usize)
+                .copied()
+                .unwrap_or_default();
+            app.sponsorblock_mode.set(mode);
+            let db = app.db.clone();
+            let rt = app.rt.clone();
+            let key = mode.key().to_string();
+            rt.spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || {
+                    db.settings_set("sponsorblock_skip_mode", &key)
+                })
+                .await;
+            });
+            if let Some(ui) = app.ui.upgrade() {
+                set_status(&ui, &format!("SponsorBlock skip mode: {}.", mode.label()));
+            }
+        });
+    }
+
+    {
+        let app = Rc::clone(app);
+        ui.on_reset_recommendations(move || {
+            let db = app.db.clone();
+            let rt = app.rt.clone();
+            rt.spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || db.reset_recommendations()).await;
+                let _ = slint::invoke_from_event_loop(move || {
+                    with_app(|app| {
+                        if let Some(ui) = app.ui.upgrade() {
+                            set_status(&ui, "Recommendation profile reset.");
+                        }
+                        render_home(app);
+                    });
+                });
+            });
+        });
+    }
+
+    {
+        let app = Rc::clone(app);
+        ui.on_clear_all_data(move || {
+            let db = app.db.clone();
+            let cache = app.cache.clone();
+            let rt = app.rt.clone();
+            rt.spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || -> ultratube_core::Result<()> {
+                    db.reset_recommendations()?;
+                    db.history_clear()?;
+                    db.favorites_clear()?;
+                    cache.clear()?;
+                    Ok(())
+                })
+                .await;
+                let _ = slint::invoke_from_event_loop(move || {
+                    with_app(|app| {
+                        app.favorites.borrow_mut().clear();
+                        let model = set_model(ListKind::History, Vec::new());
+                        if let Some(ui) = app.ui.upgrade() {
+                            ui.set_history_videos(ModelRc::from(model));
+                            set_status(&ui, "All local data cleared.");
+                        }
+                        render_home(app);
+                    });
+                });
+            });
         });
     }
 

@@ -12,14 +12,18 @@ env:
 
 jobs:
   macos:
-    name: macOS bundle + DMG
+    name: macOS bundle + DMG (native playback)
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Install libmpv
+        run: brew install mpv pkg-config
       - name: Build
-        run: cargo build --release
+        run: cargo build --release --features native-playback
+        env:
+          PKG_CONFIG_PATH: /opt/homebrew/lib/pkgconfig:/usr/local/lib/pkgconfig
       - name: Bundle app
         run: |
           APP=UltraTube.app
@@ -57,6 +61,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # Native playback on Windows requires libmpv development libraries, which
+      # are not provisioned on hosted runners. This artifact is built without
+      # the native-playback feature (UI + discovery work; playback reports the
+      # limitation honestly). Ship native Windows builds from a machine with
+      # libmpv provisioned until a runner provisioning step is validated.
       - name: Build
         run: cargo build --release
       - name: Archive

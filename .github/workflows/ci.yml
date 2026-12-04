@@ -33,6 +33,34 @@ jobs:
           path: target/release/ultratube
           if-no-files-found: error
 
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Audit dependencies
+        run: cargo audit
+
+  native-playback-linux:
+    name: clippy / test with libmpv (all features, ubuntu)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install libmpv
+        run: sudo apt-get update && sudo apt-get install -y libmpv-dev pkg-config
+      - name: Clippy (all features)
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: Test (all features)
+        run: cargo test --workspace --all-features
+
   macos:
     name: test / build (macos, Apple Silicon)
     runs-on: macos-14

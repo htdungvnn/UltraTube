@@ -124,7 +124,10 @@ mod tests {
             dropped: 3,
         };
         assert_eq!(stats_label(&full), "3840x2160 · avc1 · 60 fps · 3 dropped");
-        let partial = PlaybackStats { codec: "vp9".into(), ..Default::default() };
+        let partial = PlaybackStats {
+            codec: "vp9".into(),
+            ..Default::default()
+        };
         assert_eq!(stats_label(&partial), "vp9");
     }
 

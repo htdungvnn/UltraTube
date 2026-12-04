@@ -383,7 +383,7 @@ mod tests {
 
     #[test]
     fn parse_failure_when_no_url() {
-        let err = parse_info(br#"{"_type":"video"}"#).err().expect("err");
+        let err = parse_info(br#"{"_type":"video"}"#).expect_err("err");
         assert!(matches!(
             err,
             ResolveError::Failed {
@@ -434,10 +434,22 @@ mod tests {
 
     #[test]
     fn format_selector_prefers_hardware_decodable_codecs() {
-        assert!(FORMAT_SELECTOR.starts_with("bv*[vcodec^=avc1]"), "H.264 must be preferred first");
-        assert!(FORMAT_SELECTOR.contains("bv*[vcodec^=vp9]"), "VP9 must be the second choice");
-        assert!(FORMAT_SELECTOR.contains("height<=2160"), "4K streams must stay selectable");
-        assert!(FORMAT_SELECTOR.ends_with("bv*+ba/b"), "a final catch-all must remain for odd sources");
+        assert!(
+            FORMAT_SELECTOR.starts_with("bv*[vcodec^=avc1]"),
+            "H.264 must be preferred first"
+        );
+        assert!(
+            FORMAT_SELECTOR.contains("bv*[vcodec^=vp9]"),
+            "VP9 must be the second choice"
+        );
+        assert!(
+            FORMAT_SELECTOR.contains("height<=2160"),
+            "4K streams must stay selectable"
+        );
+        assert!(
+            FORMAT_SELECTOR.ends_with("bv*+ba/b"),
+            "a final catch-all must remain for odd sources"
+        );
     }
 
     #[test]
@@ -447,7 +459,7 @@ mod tests {
             .unwrap();
         rt.block_on(async {
             let reader: &[u8] = &[0u8; 128 * 1024][..];
-            let err = read_bounded(reader, 1024).await.err().expect("err");
+            let err = read_bounded(reader, 1024).await.expect_err("err");
             assert_eq!(err.kind(), std::io::ErrorKind::FileTooLarge);
         });
     }
@@ -460,7 +472,7 @@ mod tests {
         rt.block_on(async {
             let mut resolver = YtDlpResolver::new();
             resolver.probe = RwLock::new(ProbeState::Missing);
-            let err = resolver.available().await.err().expect("err");
+            let err = resolver.available().await.expect_err("err");
             assert!(matches!(err, ResolveError::Unavailable(_)));
         });
     }

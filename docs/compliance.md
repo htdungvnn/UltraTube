@@ -73,3 +73,42 @@ unverified.
 - Complete the third-party license review checklist in the release checklist
   (`docs/benchmarks.md` covers only measurements; licensing gates are in
   `CONTRIBUTING.md` and the spec's definition of done).
+
+## Personalization and local data (accountless experience)
+
+- UltraTube requires no Google account and has no cloud backend. All
+  personalization is computed on-device from local data (rule-based ranking,
+  no ML, no LLM).
+- What is stored locally (SQLite, user-clearable): watch history with
+  position and completion rate, favorites, search history, explicit
+  recommendation feedback (not-interested / hidden-channel / favorite),
+  incremental topic and channel weights, and app settings.
+- What is never stored or transmitted: resolved stream URLs, cookies,
+  authentication tokens, any behavioral profile outside this device, any
+  telemetry. There is no analytics service.
+- User controls (Settings): disable personalization, disable watch-history
+  recording, disable search-history recording, reset the recommendation
+  profile, clear watch history, clear favorites, clear the thumbnail cache,
+  and clear all local data in one action.
+- Transparency: recommendations come only from local watch/favorite/feedback
+  signals applied to the discovery results the app already fetched. External
+  discovery and playback requests still reveal network information (IP
+  address, request timing) to Google and to the resolver/media hosts; we do
+  not claim complete anonymity.
+
+## SponsorBlock
+
+- Optional, disabled-path integration with the community API at
+  `sponsor.ajay.app`: one segment lookup per YouTube playback start, no
+  polling, no persistent segment cache.
+- Skipping modes: Disabled / Manual (default) / Automatic, restricted to the
+  categories the service actually provides (sponsor, intro, outro, selfpromo,
+  interaction, preview).
+- SponsorBlock is community-submitted data; UltraTube makes no accuracy
+  guarantees and treats the service as best-effort: playback proceeds
+  normally whenever the request fails.
+- Note on advertisements: native direct-stream playback does not render the
+  official YouTube advertising player, but we do not guarantee ad-free
+  playback, do not bypass DRM, and do not defeat access restrictions. The
+  non-official resolver used for YouTube playback may conflict with YouTube's
+  Terms of Service (see above); SponsorBlock use is subject to its own terms.

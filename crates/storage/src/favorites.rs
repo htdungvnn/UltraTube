@@ -102,6 +102,7 @@ impl From<&FavoriteEntry> for HistoryEntry {
             duration_secs: f.duration_secs,
             position_secs: 0,
             watched_at: f.added_at,
+            completion_rate: 0.0,
         }
     }
 }

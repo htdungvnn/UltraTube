@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ultratube_core::Result;
 
@@ -259,7 +259,10 @@ mod tests {
             cache.get(&k2).is_none(),
             "least-recently-used entry (k2, not the just-accessed k1) must be evicted"
         );
-        assert!(cache.get(&k1).is_some(), "recently accessed entry must survive");
+        assert!(
+            cache.get(&k1).is_some(),
+            "recently accessed entry must survive"
+        );
         assert!(cache.get(&k3).is_some(), "newest entry must survive");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -274,7 +277,10 @@ mod tests {
         cache.put(&k2, &[0u8; 40]).expect("put 2");
         assert_eq!(cache.total_bytes(), 80);
         cache.set_max_bytes(60);
-        assert!(cache.total_bytes() <= 60, "cache must evict down to the new budget");
+        assert!(
+            cache.total_bytes() <= 60,
+            "cache must evict down to the new budget"
+        );
         assert_eq!(cache.max_bytes(), 60);
         let _ = std::fs::remove_dir_all(&dir);
     }
