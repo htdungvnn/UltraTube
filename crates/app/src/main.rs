@@ -158,6 +158,11 @@ struct App {
     queue: RefCell<Vec<Video>>,
     queue_pos: RefCell<Option<usize>>,
     repeat: RefCell<RepeatMode>,
+    /// Bumped on every playback_start/playback_stop. A resolve-completion
+    /// callback carries the generation it was spawned with and is ignored
+    /// when it is no longer current, so a stopped or superseded video never
+    /// touches the engine (the oneshot cancel only covers the awaiting side).
+    playback_generation: std::cell::Cell<u64>,
     performance_mode: RefCell<PerformanceMode>,
     personalization_enabled: std::cell::Cell<bool>,
     diagnostics_enabled: std::cell::Cell<bool>,
@@ -331,6 +336,11 @@ fn install_thumbnail(target: ThumbTarget, flat_idx: usize, expected_id: &str, im
                 let offset = flat_idx - start;
                 if offset < items.len() && items[offset].video_id.as_str() == expected_id {
                     items[offset].thumbnail = image;
+                    // Keep the flat model authoritative for thumbnails: the
+                    // next row rebuild (or a second image landing in this row)
+                    // re-reads it, so a missing write-back would erase this
+                    // image and force personalized refreshes to re-decode.
+                    flat.set_row_data(flat_idx, items[offset].clone());
                 } else {
                     return;
                 }
@@ -521,6 +531,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         queue: RefCell::new(Vec::new()),
         queue_pos: RefCell::new(None),
         repeat: RefCell::new(RepeatMode::Off),
+        playback_generation: std::cell::Cell::new(0),
         performance_mode: RefCell::new(performance_mode),
         personalization_enabled: std::cell::Cell::new(personalization_on_startup),
         diagnostics_enabled: std::cell::Cell::new(diagnostics_on_startup),
@@ -1876,18 +1887,28 @@ fn playback_start(app: &App, source: MediaSource, mode: PlaybackMode) {
     app.player.borrow_mut().resolve_cancel = Some(cancel_tx);
     let ytdlp = app.ytdlp.clone();
     let rt = app.rt.clone();
+    app.playback_generation.set(app.playback_generation.get() + 1);
+    let generation = app.playback_generation.get();
     rt.spawn(async move {
         let result = match mode {
             PlaybackMode::Music => ytdlp.resolve_audio(source, cancel_rx).await,
             PlaybackMode::Video => ytdlp.resolve(source, cancel_rx).await,
         };
         let _ = slint::invoke_from_event_loop(move || {
-            with_app(|app| playback_resolved(app, result));
+            with_app(|app| playback_resolved(app, generation, result));
         });
     });
 }
 
-fn playback_resolved(app: &App, result: std::result::Result<ResolvedSource, ResolveError>) {
+fn playback_resolved(
+    app: &App,
+    generation: u64,
+    result: std::result::Result<ResolvedSource, ResolveError>,
+) {
+    if app.playback_generation.get() != generation {
+        // A newer start/stop superseded this resolve; never touch the engine.
+        return;
+    }
     let Some(ui) = app.ui.upgrade() else { return };
     match result {
         Ok(source) => {
@@ -1989,6 +2010,8 @@ fn player_command(app: &App, command: PlayerCommand) {
 }
 
 fn playback_stop(app: &App) {
+    // Invalidate any queued resolve callback before tearing the engine down.
+    app.playback_generation.set(app.playback_generation.get() + 1);
     app.player.borrow_mut().resolve_cancel.take();
     app.player.borrow_mut().last_source = None;
     #[cfg(feature = "native-playback")]

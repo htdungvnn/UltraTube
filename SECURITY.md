@@ -16,7 +16,12 @@ issues for security reports.
 UltraTube is free of WebViews by design. Network contact is limited to:
 
 - `googleapis.com` — YouTube Data API v3, authenticated with a user-supplied
-  key stored in the local SQLite database or provided via environment.
+  key stored in the local SQLite database or provided via environment (or, for
+  authorized calls, with the signed-in user's OAuth bearer token).
+- `oauth2.googleapis.com` — optional Google sign-in only: token exchange,
+  refresh and revocation over TLS; the PKCE verifier never leaves memory
+  except in the token exchange. `accounts.google.com` is opened in the
+  system browser for consent, never contacted by the app itself.
 - `i.ytimg.com` and other YouTube thumbnail hosts — public cover images only.
 - Optionally, `www.youtube.com` — reached by the yt-dlp subprocess (if the
   user installed it and left it enabled) to resolve a playable source, and by
@@ -43,15 +48,17 @@ Hardening rules enforced in code:
 
 ## Local data
 
-Everything the app persists is local SQLite in the user's data directory plus
-the bounded thumbnail cache. Today that is settings (API key, region) and
-cached thumbnails; the personalization spec adds watch history (with position
-and completion rate), favorites, search history, recommendation feedback, and
-topic/channel preference weights — none of which is persisted yet. No resolved
-stream URLs, cookies, or auth tokens are ever persisted. A "Clear all local
-data" control ships with the planned Settings page; until then all persisted
-data lives in the two locations above and can be removed by deleting the app
-data directory. There is no telemetry.
+Everything the app persists stays on the device: local SQLite in the user's
+data directory (settings, watch history with position/completion, favorites,
+recommendation feedback, and topic/channel preference weights for
+personalization), the bounded thumbnail cache, and — only if the user signs
+in to Google — the OAuth session in the OS keyring (macOS Keychain, Windows
+Credential Manager, Linux Secret Service), never in a plaintext file. Search
+history is not recorded. No resolved stream URLs, cookies, or auth tokens are
+ever persisted to SQLite or logs. The Settings page ships clear controls
+(history, favorites, thumbnail cache, personalization profile reset, sign
+out); all SQLite data can also be removed by deleting the app data directory.
+There is no telemetry.
 
 ## Out of scope
 

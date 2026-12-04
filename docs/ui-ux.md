@@ -306,10 +306,13 @@ UltraTube
 │   ├── Video Mode
 │   └── Music Mode
 │
+├── Subscriptions       # signed-in only (optional Google account)
+├── Playlists           # signed-in only (optional Google account)
+│
 └── Settings
     └── Minimal Preferences
 
-Do not introduce additional primary destinations.
+No additional primary destinations beyond these five pages.
 
 ## Navigation Principles
 
@@ -363,6 +366,8 @@ Center:
 
 Right:
 - Settings button.
+- Account area: "Sign in with Google" for guests; signed-in users get an
+  avatar opening the account popup (Subscriptions / My Playlists / Sign out).
 
 Requirements:
 
@@ -451,7 +456,8 @@ On Click:
 
 On Keyboard:
 
-- Enter opens selected video.
+- Enter opens selected video. *(Planned — not wired yet: cards are
+  TouchArea-only today; keyboard access is a standing goal.)*
 
 ## Grid Layout
 
@@ -520,7 +526,8 @@ Music Mode:
 Requirements:
 
 - Enter submits search.
-- Escape clears or dismisses search appropriately.
+- Escape clears or dismisses search appropriately. *(Planned — not wired yet
+  outside the player page.)*
 - Search requests must not block UI.
 - Cancel outdated requests.
 - Avoid duplicate API requests.
@@ -725,7 +732,7 @@ Click:
 Open Music Player and start authorized playback.
 
 Keyboard Enter:
-Open selected track.
+Open selected track. *(Planned — not wired yet.)*
 
 ## Music Search
 
@@ -860,20 +867,33 @@ Do not create a complex settings experience.
 Settings
 -----------------------
 
-Appearance
-Dark Mode       Default
-
-Language
-English         Default
-
-Playback
-Hardware Acceleration   Auto
+Account
+Google sign-in / OAuth client ID (optional; guest by default)
 
 Privacy
 Privacy Protection      On
 
+Performance
+Performance / Balanced / Ultra Eco
+
+API
+Quota used / limit, Data API v3 key
+
+Personalization
+Personalized Explore toggle, profile reset
+
+Storage
+Thumbnail cache + clear action
+
+Diagnostics
+Opt-in RSS sampler
+
 About
 UltraTube Version
+
+*(Dark mode is forced app-wide rather than a toggle; no language or
+hardware-acceleration row ships — hardware decode follows libmpv's
+`hwdec=auto-safe`.)*
 
 ## Appearance
 

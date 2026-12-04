@@ -1,0 +1,535 @@
+[
+  {
+    "coverage_id": "ATTACK-CLASSES.md%23Cryptography%20and%20secrets::crates%2Fauth%2Fsrc%2Foauth.rs%23SignInFlow::crates%2Fauth%2Fsrc%2Foauth.rs%23loopback-callback-listener::crates%2Fauth",
+    "canonical_refs": {
+      "surface": "crates/auth/src/oauth.rs#SignInFlow",
+      "boundary": "crates/auth/src/oauth.rs#loopback-callback-listener",
+      "subsystem": "crates/auth",
+      "attack_class": "ATTACK-CLASSES.md#Cryptography and secrets"
+    },
+    "surface": "OAuth sign-in flow end to end (client_id, auth URL, loopback listener, callback parsing, code exchange, revocation)",
+    "boundary": "Browser/loopback process -> local OAuth callback listener (state + PKCE validation)",
+    "subsystem": "crates/auth",
+    "attack_class": "Cryptography and secrets",
+    "starting_paths": ["crates/auth/src/oauth.rs", "crates/auth/src/lib.rs", "crates/auth/src/error.rs", "crates/app/src/main.rs"],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Cryptography and secrets",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Federated-identity attack classes",
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "WEB-PROTOCOL-AND-AUTH.md#Universal moves",
+      "WEB-PROTOCOL-AND-AUTH.md#Validation rules",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Local IPC and exported-component attack classes",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Universal moves",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {"block": "WEB-PROTOCOL-AND-AUTH.md#HTTP framing and cache attack classes", "reason": "No custom HTTP parsing, caching, or proxy surface; reqwest handles framing."},
+      {"block": "WEB-PROTOCOL-AND-AUTH.md#Browser-session attack classes", "reason": "No browser session state; system browser used once per sign-in."},
+      {"block": "WEB-PROTOCOL-AND-AUTH.md#MFA, passkey, and account-transition attack classes", "reason": "No MFA/passkey/account-recovery code in source."},
+      {"block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Deep-link, callback, and navigation attack classes", "reason": "No custom URL scheme or deep link handler; loopback HTTP only."},
+      {"block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Webview and native-bridge attack classes", "reason": "No embedded webview by design (login spec 2.1)."},
+      {"block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Privileged-helper and local-file attack classes", "reason": "Covered by the resolver units where the subprocess/file boundary actually lives."}
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "planned",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ATTACK-CLASSES.md%23Cryptography%20and%20secrets::crates%2Fauth%2Fsrc%2Fsecure.rs%23SecureStore::crates%2Fauth%2Fsrc%2Ftokens.rs%23TokenManager::crates%2Fauth",
+    "canonical_refs": {
+      "surface": "crates/auth/src/tokens.rs#TokenManager",
+      "boundary": "crates/auth/src/secure.rs#SecureStore",
+      "subsystem": "crates/auth",
+      "attack_class": "ATTACK-CLASSES.md#Cryptography and secrets"
+    },
+    "surface": "Token lifecycle at rest: keyring persistence, memory copies, Debug/Display redaction, restore path, sign-out wipe",
+    "boundary": "Token material must exist only in the OS keyring and process memory; never in plaintext files or logs",
+    "subsystem": "crates/auth",
+    "attack_class": "Cryptography and secrets",
+    "starting_paths": ["crates/auth/src/tokens.rs", "crates/auth/src/secure.rs", "crates/auth/src/lib.rs", "crates/app/src/main.rs"],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Cryptography and secrets",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#API-key and mTLS attack classes",
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "WEB-PROTOCOL-AND-AUTH.md#Universal moves",
+      "WEB-PROTOCOL-AND-AUTH.md#Validation rules",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Application-state and device-lifecycle attack classes",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Universal moves",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {"block": "WEB-PROTOCOL-AND-AUTH.md#Federated-identity attack classes", "reason": "Covered by the oauth-flow-crypto unit that owns the flow itself."}
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "planned",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ATTACK-CLASSES.md%23Business%20logic::crates%2Fauth%2Fsrc%2Fsecure.rs%23SecureStore::crates%2Fauth%2Fsrc%2Ftokens.rs%23refresh_lock::crates%2Fauth",
+    "canonical_refs": {
+      "surface": "crates/auth/src/tokens.rs#TokenManager",
+      "boundary": "crates/auth/src/secure.rs#SecureStore",
+      "subsystem": "crates/auth",
+      "attack_class": "ATTACK-CLASSES.md#Business logic"
+    },
+    "surface": "Token refresh state machine: expiry margin, refresh serialization, invalid_grant handling, clear-during-refresh races",
+    "boundary": "Concurrent API calls must trigger at most one refresh; sign-out during refresh must not resurrect or leak a session",
+    "subsystem": "crates/auth",
+    "attack_class": "Business logic",
+    "starting_paths": ["crates/auth/src/tokens.rs", "crates/app/src/main.rs"],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Business logic",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Federated-identity attack classes",
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "WEB-PROTOCOL-AND-AUTH.md#Universal moves",
+      "WEB-PROTOCOL-AND-AUTH.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {"block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Failure and recovery attack classes", "reason": "Refresh failure handling is same-principal availability, not a cross-boundary resource question."}
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "planned",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ATTACK-CLASSES.md%23Injection::crates%2Fdiscovery%2Fsrc%2Fclient.rs%23get_json_authorized::crates%2Fauth%2Fsrc%2Fyoutube.rs%23authorized-api::crates%2Fauth",
+    "canonical_refs": {
+      "surface": "crates/auth/src/youtube.rs#authorized-api",
+      "boundary": "crates/discovery/src/client.rs#get_json_authorized",
+      "subsystem": "crates/auth",
+      "attack_class": "ATTACK-CLASSES.md#Injection"
+    },
+    "surface": "Authorized YouTube Data API calls (my_channel, my_subscriptions, my_playlists, playlist_videos, channel_uploads, fill_durations)",
+    "boundary": "Playlist/pageToken/channel IDs from API responses and app state flow back into query parameters; bearer token attached",
+    "subsystem": "crates/auth",
+    "attack_class": "Injection",
+    "starting_paths": ["crates/auth/src/youtube.rs", "crates/discovery/src/client.rs", "crates/app/src/main.rs"],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Injection",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#HTTP framing and cache attack classes",
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "WEB-PROTOCOL-AND-AUTH.md#Universal moves",
+      "WEB-PROTOCOL-AND-AUTH.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {"block": "WEB-PROTOCOL-AND-AUTH.md#Browser-session attack classes", "reason": "No browser cookies or session state involved."}
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "planned",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ATTACK-CLASSES.md%23Injection::crates%2Fresolver%2Fsrc%2Fytdlp.rs%23watch_url-validation::crates%2Fresolver%2Fsrc%2Fytdlp.rs%23resolve_inner::crates%2Fresolver",
+    "canonical_refs": {
+      "surface": "crates/resolver/src/ytdlp.rs#resolve_inner",
+      "boundary": "crates/resolver/src/ytdlp.rs#watch_url-validation",
+      "subsystem": "crates/resolver",
+      "attack_class": "ATTACK-CLASSES.md#Injection"
+    },
+    "surface": "yt-dlp subprocess invocation: program resolution (env), argument construction, timeouts, bounded stdout/stderr, failure classification",
+    "boundary": "Video IDs and user/environment-controlled program path must not become command or argument injection; output must stay bounded",
+    "subsystem": "crates/resolver",
+    "attack_class": "Injection",
+    "starting_paths": ["crates/resolver/src/ytdlp.rs", "crates/resolver/src/source.rs", "crates/core/src/models.rs", "crates/app/src/main.rs"],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Injection",
+    "selected_companion_blocks": [
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Privileged-helper and local-file attack classes",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Universal moves",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Validation rules",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Computational amplification attack classes",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Universal moves",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {"block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Local IPC and exported-component attack classes", "reason": "No exported IPC surface; subprocess is outbound only."}
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "planned",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ATTACK-CLASSES.md%23Chained%20vulnerabilities%20and%20trust%20boundaries::crates%2Fresolver%2Fsrc%2Fsource.rs%23ResolvedSource::crates%2Fresolver%2Fsrc%2Fytdlp.rs%23parse_info::crates%2Fresolver",
+    "canonical_refs": {
+      "surface": "crates/resolver/src/ytdlp.rs#parse_info",
+      "boundary": "crates/resolver/src/source.rs#ResolvedSource",
+      "subsystem": "crates/resolver",
+      "attack_class": "ATTACK-CLASSES.md#Chained vulnerabilities and trust boundaries"
+    },
+    "surface": "yt-dlp stdout JSON parsed into ResolvedSource (video_url, audio_url) and consumed by the player; second-order use of subprocess output",
+    "boundary": "Subprocess stdout is lower-trust data; compare the guarantee parse_info produces with what MpvEngine.load assumes (scheme validation absent)",
+    "subsystem": "crates/resolver",
+    "attack_class": "Chained vulnerabilities and trust boundaries",
+    "starting_paths": ["crates/resolver/src/ytdlp.rs", "crates/resolver/src/source.rs", "crates/playback/src/mpv.rs"],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Chained vulnerabilities and trust boundaries",
+    "selected_companion_blocks": [
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Privileged-helper and local-file attack classes",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Universal moves",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Validation rules"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "planned",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ATTACK-CLASSES.md%23Resource%20and%20file%20handling::crates%2Fplayback%2Fsrc%2Fmpv.rs%23mpv-command-FFI::crates%2Fplayback%2Fsrc%2Fmpv.rs%23load::crates%2Fplayback",
+    "canonical_refs": {
+      "surface": "crates/playback/src/mpv.rs#load",
+      "boundary": "crates/playback/src/mpv.rs#mpv-command-FFI",
+      "subsystem": "crates/playback",
+      "attack_class": "ATTACK-CLASSES.md#Resource and file handling"
+    },
+    "surface": "libmpv FFI: loadfile/audio-file/user-agent/referrer properties, event loop pointer handling, Send on raw pointer",
+    "boundary": "Resolved URLs and strings cross the C FFI boundary; protocol handling of mpv (file://, fd://, lavf://) reachable from resolver output",
+    "subsystem": "crates/playback",
+    "attack_class": "Resource and file handling",
+    "starting_paths": ["crates/playback/src/mpv.rs", "crates/playback/src/engine.rs", "crates/platform/src/lib.rs"],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Resource and file handling",
+    "selected_companion_blocks": [
+      "MEMORY-SAFETY-AND-BINARY.md#FFI and ABI attack classes",
+      "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+      "MEMORY-SAFETY-AND-BINARY.md#Universal moves",
+      "MEMORY-SAFETY-AND-BINARY.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {"block": "MEMORY-SAFETY-AND-BINARY.md#Parser and decoder attack classes", "reason": "Parsing happens in mpv/ffmpeg, not in this source; only the FFI boundary is in scope."}
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "planned",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ATTACK-CLASSES.md%23Resource%20and%20file%20handling::crates%2Fdiscovery%2Fsrc%2Fclient.rs%23https-and-privacy-gate::crates%2Fdiscovery%2Fsrc%2Fclient.rs%23download_bytes::crates%2Fdiscovery",
+    "canonical_refs": {
+      "surface": "crates/discovery/src/client.rs#download_bytes",
+      "boundary": "crates/discovery/src/client.rs#https-and-privacy-gate",
+      "subsystem": "crates/discovery",
+      "attack_class": "ATTACK-CLASSES.md#Resource and file handling"
+    },
+    "surface": "Thumbnail download path: https-prefix check, privacy classify, reqwest redirect behavior, response size (unbounded Vec<u8>), image decode from cached path",
+    "boundary": "App-issued HTTP fetches: scheme and host controls must hold for the request actually made (including redirects); response size must be bounded",
+    "subsystem": "crates/discovery",
+    "attack_class": "Resource and file handling",
+    "starting_paths": ["crates/discovery/src/client.rs", "crates/app/src/main.rs", "crates/storage/src/cache.rs"],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Resource and file handling",
+    "selected_companion_blocks": [
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Resource accumulation attack classes",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Universal moves",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {"block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Quota and scheduling attack classes", "reason": "QuotaTracker is a local estimate for a desktop app; covered under api-response-parsing only if a concrete crossing appears."}
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "planned",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ATTACK-CLASSES.md%23Business%20logic::crates%2Fdiscovery%2Fsrc%2Fclient.rs%23finish_json::crates%2Fdiscovery%2Fsrc%2Fsearch.rs%23search_videos::crates%2Fdiscovery",
+    "canonical_refs": {
+      "surface": "crates/discovery/src/search.rs#search_videos",
+      "boundary": "crates/discovery/src/client.rs#finish_json",
+      "subsystem": "crates/discovery",
+      "attack_class": "ATTACK-CLASSES.md#Business logic"
+    },
+    "surface": "API response parsing: serde models with defaults, merge of search+details, ISO-8601 duration parser arithmetic, view_count parse, live flag inference",
+    "boundary": "Google API responses (and any MITM-resistant but malicious content shape) must not corrupt app state or panic/wrap arithmetic",
+    "subsystem": "crates/discovery",
+    "attack_class": "Business logic",
+    "starting_paths": ["crates/discovery/src/search.rs", "crates/discovery/src/explore.rs", "crates/discovery/src/metadata.rs", "crates/discovery/src/client.rs", "crates/core/src/models.rs"],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Business logic",
+    "selected_companion_blocks": [
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Failure and recovery attack classes",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Universal moves",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Validation rules"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "planned",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ATTACK-CLASSES.md%23Injection::crates%2Fdiscovery%2Fsrc%2Fclient.rs%23get_json::crates%2Fdiscovery%2Fsrc%2Fsearch.rs%23SearchParams::crates%2Fdiscovery",
+    "canonical_refs": {
+      "surface": "crates/discovery/src/search.rs#SearchParams",
+      "boundary": "crates/discovery/src/client.rs#get_json",
+      "subsystem": "crates/discovery",
+      "attack_class": "ATTACK-CLASSES.md#Injection"
+    },
+    "surface": "Guest API calls: user search text, region_code/relevance_language/category_id/page_token into reqwest .query(); path composition format!(\"{API_BASE}/{path}\"); API key as query param",
+    "boundary": "User-controlled search text and settings-sourced values must not escape their query-parameter context or alter the request target",
+    "subsystem": "crates/discovery",
+    "attack_class": "Injection",
+    "starting_paths": ["crates/discovery/src/search.rs", "crates/discovery/src/explore.rs", "crates/discovery/src/metadata.rs", "crates/discovery/src/client.rs", "crates/core/src/config.rs"],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Injection",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#API-key and mTLS attack classes",
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "WEB-PROTOCOL-AND-AUTH.md#Universal moves",
+      "WEB-PROTOCOL-AND-AUTH.md#Validation rules"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "planned",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ATTACK-CLASSES.md%23Access%20control::crates%2Fdiscovery%2Fsrc%2Fclient.rs%23classify-call::crates%2Fcore%2Fsrc%2Fprivacy.rs%23PrivacyFilter::crates%2Fcore",
+    "canonical_refs": {
+      "surface": "crates/core/src/privacy.rs#PrivacyFilter",
+      "boundary": "crates/discovery/src/client.rs#classify-call",
+      "subsystem": "crates/core",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "Privacy filter enforcement: host_of parser vs the url-crate/reqwest host normalization (percent-encoding, userinfo, IPv6, trailing dot), enabled flag, blocked_count",
+    "boundary": "A URL the filter classifies must be the URL reqwest actually connects to (parser differential = filter bypass)",
+    "subsystem": "crates/core",
+    "attack_class": "Access control",
+    "starting_paths": ["crates/core/src/privacy.rs", "crates/discovery/src/client.rs", "crates/app/src/main.rs"],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#HTTP framing and cache attack classes",
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "WEB-PROTOCOL-AND-AUTH.md#Universal moves",
+      "WEB-PROTOCOL-AND-AUTH.md#Validation rules"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "planned",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ATTACK-CLASSES.md%23Injection::crates%2Fstorage%2Fsrc%2Flib.rs%23migrate::crates%2Fstorage%2Fsrc%2Flib.rs%23Database::crates%2Fstorage",
+    "canonical_refs": {
+      "surface": "crates/storage/src/lib.rs#Database",
+      "boundary": "crates/storage/src/lib.rs#migrate",
+      "subsystem": "crates/storage",
+      "attack_class": "ATTACK-CLASSES.md#Injection"
+    },
+    "surface": "SQLite usage across history/profile/favorites/settings: string-built SQL fragments, parameterization, stored values read back into UI and re-validated (or not) before reuse",
+    "boundary": "Stored data (video titles/ids from API, settings values) must not execute as SQL or bypass later validation on second-order use",
+    "subsystem": "crates/storage",
+    "attack_class": "Injection",
+    "starting_paths": ["crates/storage/src/lib.rs", "crates/storage/src/history.rs", "crates/storage/src/profile.rs", "crates/storage/src/favorites.rs", "crates/storage/src/settings.rs"],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Injection",
+    "selected_companion_blocks": [
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Application-state and device-lifecycle attack classes",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Universal moves",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {"block": "DATA-ISOLATION-AND-LIFECYCLE.md (whole file)", "reason": "Single-user local database; no tenants, no export/import surfaces."}
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "planned",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ATTACK-CLASSES.md%23Resource%20and%20file%20handling::crates%2Fstorage%2Fsrc%2Fcache.rs%23cache_key::crates%2Fstorage%2Fsrc%2Fcache.rs%23BoundedDiskCache::crates%2Fstorage",
+    "canonical_refs": {
+      "surface": "crates/storage/src/cache.rs#BoundedDiskCache",
+      "boundary": "crates/storage/src/cache.rs#cache_key",
+      "subsystem": "crates/storage",
+      "attack_class": "ATTACK-CLASSES.md#Resource and file handling"
+    },
+    "surface": "Thumbnail disk cache: cache_key digest -> file path, temp file + rename, load_existing scan, LRU eviction, budget enforcement, unbounded-entry rejection",
+    "boundary": "URL-derived keys must not traverse paths; disk usage must stay under the configured budget including across restarts",
+    "subsystem": "crates/storage",
+    "attack_class": "Resource and file handling",
+    "starting_paths": ["crates/storage/src/cache.rs", "crates/app/src/main.rs"],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Resource and file handling",
+    "selected_companion_blocks": [
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Resource accumulation attack classes",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Universal moves",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Validation rules"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "planned",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ATTACK-CLASSES.md%23Cryptography%20and%20secrets::crates%2Fcore%2Fsrc%2Fconfig.rs%23load::crates%2Fapp%2Fsrc%2Fmain.rs%23settings-and-env::crates%2Fapp",
+    "canonical_refs": {
+      "surface": "crates/app/src/main.rs#settings-and-env",
+      "boundary": "crates/core/src/config.rs#load",
+      "subsystem": "crates/app",
+      "attack_class": "ATTACK-CLASSES.md#Cryptography and secrets"
+    },
+    "surface": "Secrets and config at rest: YouTube API key saved to SQLite settings in plaintext, OAuth client ID storage, env overrides, region parsing, diagnostics",
+    "boundary": "Secret-shaped values (API key) vs public values (client ID) must be handled according to their threat model; env vars are operator-controlled",
+    "subsystem": "crates/app",
+    "attack_class": "Cryptography and secrets",
+    "starting_paths": ["crates/app/src/main.rs", "crates/core/src/config.rs", "crates/storage/src/settings.rs"],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Cryptography and secrets",
+    "selected_companion_blocks": [
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Application-state and device-lifecycle attack classes",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Universal moves",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Validation rules"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "planned",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ATTACK-CLASSES.md%23Chained%20vulnerabilities%20and%20trust%20boundaries::crates%2Fcore%2Fsrc%2Fmodels.rs%23validate_video_id::crates%2Fapp%2Fsrc%2Fmain.rs%23open_video-and-list-models::crates%2Fapp",
+    "canonical_refs": {
+      "surface": "crates/app/src/main.rs#open_video-and-list-models",
+      "boundary": "crates/core/src/models.rs#validate_video_id",
+      "subsystem": "crates/app",
+      "attack_class": "ATTACK-CLASSES.md#Chained vulnerabilities and trust boundaries"
+    },
+    "surface": "App-level input flow: search/home/history/favorites/queue models -> open_video -> resolver; dismiss/feedback writes; queue built from UI models; UI status text rendering of error strings",
+    "boundary": "Component A (search/history) validates and passes to component B (resolver): compare the guarantee with the assumption; second-order reuse of stored rows",
+    "subsystem": "crates/app",
+    "attack_class": "Chained vulnerabilities and trust boundaries",
+    "starting_paths": ["crates/app/src/main.rs", "crates/core/src/models.rs", "crates/core/src/recommend.rs"],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Chained vulnerabilities and trust boundaries",
+    "selected_companion_blocks": [
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Application-state and device-lifecycle attack classes",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Universal moves",
+      "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Validation rules"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "planned",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "ATTACK-CLASSES.md%23Wildcard::Cargo.lock%23dependency-graph::.github%2Fworkflows%2Fci.yml%23cargo-audit-job::workspace",
+    "canonical_refs": {
+      "surface": "Cargo.lock#dependency-graph",
+      "boundary": ".github/workflows/ci.yml#cargo-audit-job",
+      "subsystem": "workspace",
+      "attack_class": "ATTACK-CLASSES.md#Wildcard"
+    },
+    "surface": "Supply chain and release: 673 crates.io dependencies, locked versions, action pinning, release workflow (signing/notarization, artifact verification)",
+    "boundary": "Third-party dependency and CI/release code runs with full local trust on user machines",
+    "subsystem": "workspace",
+    "attack_class": "Wildcard",
+    "starting_paths": ["Cargo.lock", "Cargo.toml", ".github/workflows/ci.yml", ".github/workflows/release.yml", ".github/dependabot.yml"],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Wildcard",
+    "selected_companion_blocks": [
+      "SUPPLY-CHAIN-AND-RELEASE.md#Dependency and build-input attack classes",
+      "SUPPLY-CHAIN-AND-RELEASE.md#CI and automation attack classes",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Release and update attack classes",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Universal moves",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {"block": "SUPPLY-CHAIN-AND-RELEASE.md#Release and update attack classes (auto-update surface)", "reason": "No in-app updater exists; the release-workflow portion stays in scope, the update-client portion is out of scope for lack of code."}
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "planned",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": []
+  }
+]

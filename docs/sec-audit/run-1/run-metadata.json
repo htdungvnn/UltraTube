@@ -1,0 +1,45 @@
+{
+  "run_id": "ultratube-run-1",
+  "repo": "ultratube",
+  "target": "/workspace",
+  "source_ref": "a66e817 (HEAD of main; worktree dirty: crates/app/src/main.rs, crates/auth/src/oauth.rs, crates/auth/Cargo.toml, crates/playback/Cargo.toml, crates/playback/src/mpv.rs, Cargo.toml, Cargo.lock, .github/workflows/release.yml, docs/benchmarks.md modified and uncommitted)",
+  "profile": "standard",
+  "scope_paths": [
+    "crates/app",
+    "crates/auth",
+    "crates/core",
+    "crates/discovery",
+    "crates/platform",
+    "crates/playback",
+    "crates/resolver",
+    "crates/storage",
+    "Cargo.toml",
+    "Cargo.lock",
+    ".github/workflows",
+    "ui"
+  ],
+  "budget": null,
+  "execution_policy": "sandboxed-source-and-local-only",
+  "execution_notes": "No OS-enforced execution sandbox is available in this session (no network-isolated namespace, no empty-allowlist environment, no read-only target mount control for cargo builds that would fetch dependencies). All hunting is therefore source-only; any candidate whose decisive fact requires executing target-controlled code is recorded as needs_validation with a validation plan instead of being executed. Existing unit tests were read, not run.",
+  "companion_files": [
+    "ATTACK-CLASSES.md",
+    "WEB-PROTOCOL-AND-AUTH.md",
+    "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+    "SUPPLY-CHAIN-AND-RELEASE.md",
+    "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+    "MEMORY-SAFETY-AND-BINARY.md"
+  ],
+  "prior_runs": [],
+  "prior_ledger_paths": [],
+  "prior_findings_paths": [],
+  "shared_file_owners": {
+    "run-metadata.json": "parent",
+    "architecture.md": "parent",
+    "coverage-ledger.json": "parent",
+    "findings.json": "parent",
+    "REPORT.md": "parent",
+    "FINDINGS-DETAIL.md": "parent",
+    "NEEDS-VALIDATION.md": "parent"
+  },
+  "run_status": "in_progress"
+}

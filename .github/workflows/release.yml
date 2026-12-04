@@ -77,23 +77,17 @@ jobs:
             <key>NSHighResolutionCapable</key><true/>
           </dict></plist>
           EOF
-          # Bundle dependencies of the executable and libmpv. Work on a COPY,
-          # never mutate a Homebrew-installed dylib.
-          mpv_src="$(brew --prefix mpv)/lib/libmpv.dylib"
-          test -f "$mpv_src"
-          mkdir -p staging
-          cp -L "$mpv_src" staging/libmpv.dylib
+          # Bundle dependencies of the executable. The binary is linked against
+          # libmpv.2.dylib at build time (no dlopen of an unversioned name in
+          # the code), so dylibbundler's rewritten copy is all that ships — a
+          # raw Homebrew copy here would leak /opt/homebrew paths into the DMG.
           dylibbundler -cd -of -b \
             -x "$app/Contents/MacOS/ultratube" \
-            -x staging/libmpv.dylib \
             -d "$app/Contents/Frameworks" \
             -p '@executable_path/../Frameworks/'
-          cp staging/libmpv.dylib "$app/Contents/Frameworks/libmpv.dylib"
-          # For runtime dlopen, the application must search Contents/Frameworks.
-          # Validate this in the actual repository before public distribution.
           file "$app/Contents/MacOS/ultratube" | grep -q arm64
           plutil -lint "$app/Contents/Info.plist"
-          test -s "$app/Contents/Frameworks/libmpv.dylib"
+          test -s "$app/Contents/Frameworks/libmpv.2.dylib"
           # Reject absolute Homebrew paths in shipped binaries.
           while IFS= read -r -d '' binary; do
             if otool -L "$binary" | grep -E '/opt/homebrew/|/usr/local/'; then

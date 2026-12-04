@@ -15,7 +15,7 @@ status table in `README.md` and the ADR statuses.
   scrubbed of request URLs so the key cannot leak through log messages.
 - Quota costs are tracked in-app (search.list = 100 units, videos.list /
   channels.list / videoCategories.list = 1 unit) and enforced against a
-  configurable limit; a UI display of remaining quota is *(planned)*.
+  configurable limit; remaining quota is displayed on the Settings page.
 - Caching/retention: only thumbnails (public CDN images) are cached on disk,
   in a bounded cache the user can clear from Settings. Discovered metadata is
   held in memory; local watch/favorite metadata lives in the user-clearable
@@ -52,8 +52,9 @@ status table in `README.md` and the ADR statuses.
 ## Local media
 
 - Local files play through libmpv; access is restricted to paths the user
-  explicitly provides (typed path in the player page; a native file-picker
-  dialog is a planned improvement).
+  explicitly provides. *(Status: the local-file/URL resolver and playback
+  engine support this, but the app UI ships no path or URL entry point yet;
+  a native file-picker dialog is a planned improvement.)*
 - Direct URLs are restricted to the `https://` scheme.
 - No telemetry, no accounts, no background network activity beyond
   user-triggered discovery, thumbnail, and resolution requests.
@@ -73,8 +74,11 @@ status table in `README.md` and the ADR statuses.
   verify their distribution model qualifies (see `LICENSE` notes).
 - libmpv/FFmpeg: dynamically linked only when the `native-playback` feature is
   enabled; typical mpv builds are GPLv2+, which can affect the combined work
-  when a build bundles or links them. The project does not bundle mpv
-  binaries; users install their own.
+  when a build bundles or links them. The release bundles ship libmpv
+  alongside the app (the macOS DMG packages `libmpv.dylib` via
+  dylibbundler and the Windows ZIP packages the libmpv DLL), so the GPLv2+
+  obligations apply to those distributions. Linux users install libmpv from
+  their distribution.
 - `cargo audit` runs in CI to catch known vulnerabilities in the Rust
   dependency tree.
 
@@ -83,15 +87,15 @@ status table in `README.md` and the ADR statuses.
 - Re-verify YouTube API Terms/Developer Policies for metadata clients.
 - Re-read yt-dlp's documentation for its own legal notices.
 - Complete the third-party license review checklist in the release checklist
-  (`docs/benchmarks.md` covers only measurements; licensing gates are in
-  `CONTRIBUTING.md` and the spec's definition of done).
+  (`docs/benchmarks.md` covers only measurements; licensing gates are in the
+  spec's definition of done).
 
 ## Personalization and local data (accountless experience)
 
-*(Phase-2 note, 2026-12: history/favorites are now recorded in SQLite v2 and
-clearable from the History/Favorites tabs and the Settings page. The
-recommendation engine itself remains planned — the rules below still bind
-it.)*
+*(Status, 2026-12: history/favorites are recorded in SQLite v2 and clearable
+from the History/Favorites tabs and the Settings page. The recommendation
+engine is implemented — SQLite v3 preference tables, rule-based ranker run on
+`spawn_blocking` — and the rules below bind it as designed.)*
 
 - UltraTube requires no Google account and has no cloud backend. All
   personalization is computed on-device from local data (rule-based ranking,
@@ -104,10 +108,10 @@ it.)*
   authentication tokens, any behavioral profile outside this device, any
   telemetry. There is no analytics service.
 - User controls today (Settings + tabs): clear watch history, clear
-  favorites, clear the thumbnail cache, toggle the privacy filter, and
-  disable the diagnostics sampler. *(Planned with the recommendation engine:*
-  disable personalization, disable watch-history recording, disable
-  search-history recording, reset the recommendation profile.*)
+  favorites, clear the thumbnail cache, toggle the privacy filter, disable
+  the diagnostics sampler, disable personalization, and reset the
+  recommendation profile. *(Planned: disable watch-history recording and
+  search-history recording.)*
 - Transparency: recommendations come only from local watch/favorite/feedback
   signals applied to the discovery results the app already fetched. External
   discovery and playback requests still reveal network information (IP

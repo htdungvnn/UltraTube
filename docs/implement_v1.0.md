@@ -96,12 +96,13 @@ ultratube/
 │   └── archive/                   # superseded material (read-only)
 ├── crates/
 │   ├── app/             # main.rs, build.rs, app state / UI bindings
-│   ├── core/            # models, errors, configuration
+│   ├── auth/            # optional Google OAuth (PKCE) + token manager + keyring
+│   ├── core/            # models, errors, configuration, privacy, ranker
 │   ├── discovery/       # YouTube API, pagination, quota handling
 │   ├── resolver/        # source trait, local/URL, optional yt-dlp
 │   ├── playback/        # libmpv wrapper and player state
 │   ├── platform/        # macOS / Windows native surface adapters
-│   └── storage/         # SQLite (settings today; history/favorites planned), bounded cache
+│   └── storage/         # SQLite (settings, history, favorites, preference profile), bounded cache
 ├── ui/
 │   ├── app.slint
 │   ├── components/      # video_card, player_controls
@@ -173,7 +174,8 @@ pub enum PlaybackState {
 
 - SQLite history, favorites, settings; schema migrations and indexed queries.
 - Explicit clear-history and clear-cache actions.
-- No account/login requirement in v1.
+- No account/login requirement in v1 (guest is default; optional Google
+  sign-in shipped later per `docs/login.md` and never gates guest features).
 - Local file and authorized direct URL playback should work even when YouTube resolution fails.
 
 ## 7. Performance budgets and measurement
@@ -213,8 +215,8 @@ pub enum PlaybackState {
 
 ```toml
 [profile.release]
-opt-level = 3
-lto = "thin"
+opt-level = "s"
+lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
@@ -250,7 +252,7 @@ strip = true
 - Start with macOS arm64 and Windows x64; add macOS x64 and Windows ARM64 after confirming dependencies/toolchains.
 - CI: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo build --release`.
 - Test native surface, fullscreen, hardware decoding, and shutdown behavior manually or via platform-specific integration tests.
-- Release: macOS `.app`/`.dmg`, Windows `.exe`/installer, checksums, changelog, and third-party notices.
+- Release: macOS `.app`/`.dmg`, Windows portable ZIP (exe + bundled DLLs), Linux x64 ZIP, checksums, auto-generated release notes, and third-party notices.
 - Add signing/notarization when distribution credentials are available; document unsigned build limitations honestly.
 
 ## 11. Implementation sequence and acceptance gates

@@ -98,7 +98,7 @@ If a target is infeasible, document the reason, actual baseline, and best verifi
 ### `.github/workflows/ci.yml`
 - Run on PR and push to `main` with concurrency cancellation.
 - Linux: format, Clippy, unit tests, native-playback feature validation.
-- macOS ARM64 and Windows x64: appropriate compile/tests; add native-playback coverage when dependencies are provisioned.
+- macOS ARM64 and Windows x64: appropriate compile/tests; add native-playback coverage when dependencies are provisioned. *(Status 2026-12: `ci.yml` runs Linux-only quality + audit jobs; macOS/Windows are compile-validated by the tag-triggered `release.yml` — test jobs remain an open goal.)*
 - Use supported runners/actions and Rust caches; no release packaging on every push.
 - Keep meaningful tests enabled. Timeouts are safeguards, **not fixes** for hanging tests.
 
@@ -110,6 +110,15 @@ Evidence supplied from a prior CI run:
 - `tokens::tests::access_token_without_refresh_token_ends_session` and `tokens::tests::access_token_without_session_fails_as_expired` were reported running for **over 60 seconds**.
 
 Agent must reproduce the two tests individually and in suite, inspect lock/await behavior, refresh logic and accidental network calls, fix the **root cause**, and add regression coverage. Do not assume deadlock until verified; do not disable tests to make CI green.
+
+**RESOLVED (2026-12).** Root cause verified: `force_refresh` called `clear()` while
+still holding the non-reentrant `std::sync::Mutex` guard — every
+`access_token()` caller that hit an unrecoverable session deadlocked. The guard
+is now dropped before `clear()`, both tests reproduce in ~0.05 s individually and
+0.28 s in suite, and bounded-timeout regression coverage was added
+(`concurrent_access_token_with_unrecoverable_session_never_deadlocks`,
+`clear_during_refresh_wait_completes` in `crates/auth/src/tokens.rs`). No
+accidental network calls were involved.
 
 ### `.github/workflows/release.yml`
 - Release on valid `vX.Y.Z`/prerelease tags with Cargo version match.

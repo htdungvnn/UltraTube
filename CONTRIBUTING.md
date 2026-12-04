@@ -12,8 +12,11 @@ cargo test --workspace
 cargo build --release
 ```
 
-CI runs exactly these commands on Linux, plus build/test on macOS and
-Windows. A PR that fails any of them will not be merged.
+CI runs exactly these commands on Linux (plus the same checks with
+`--all-features` to validate the `native-playback` build) on every PR and
+push. macOS and Windows are compile-validated by the tag-triggered release
+workflow; test jobs for them are not provisioned yet, so do not claim
+cross-platform test coverage. A PR that fails any of them will not be merged.
 
 ## Setting up an API key
 
@@ -33,7 +36,7 @@ measurements. The following is the status of each platform-specific piece:
 
 | Component | Linux (dev host) | macOS | Windows |
 |---|---|---|---|
-| Workspace build, tests, CI | verified | CI | CI |
+| Workspace build, tests, CI | verified | release build only | release build only |
 | Slint native UI | compiles, not displayed headless | builds | builds |
 | YouTube Data API v3 (search/explore/metadata) | implemented, unit-tested against fixtures | same | same |
 | Resolver (local files, authorized https URLs) | implemented + tested | same | same |
@@ -46,24 +49,31 @@ measurements. The following is the status of each platform-specific piece:
 | Performance modes (static budgets) | implemented; effect unmeasured | verify on target | verify on target |
 | Diagnostics (RSS sampler, opt-in) | implemented (Linux RSS; others labeled unavailable) | verify on target | verify on target |
 | History / favorites (SQLite v2, star toggle, clear) | implemented + unit-tested | same | same |
-| Personalization engine, SponsorBlock | not implemented (spec'd in `docs/personalization_v1.0.md`) | — | — |
+| Personalization engine (rule-based local ranker) | implemented + wired (Explore ranking, toggle + reset in Settings) | same | same |
+| SponsorBlock | not implemented (spec'd in `docs/personalization_v1.0.md`) | — | — |
 
 If you cannot test a platform, keep CI configured for it, document the
 unverified behavior here, and do not claim it works.
 
 ## Privacy rules (non-negotiable)
 
-- No accounts, no telemetry, no cloud recommendation service, no behavioral
-  data leaves the device.
-- The only persisted data is the YouTube Data API key and the bounded
-  thumbnail cache; both are clearable (cache via the cache directory, key via
-  the first-run field or by clearing app data).
+- Guest-first: sign-in is optional (Google OAuth, `docs/login.md`) and never
+  gates guest features. No telemetry, no cloud recommendation service, no
+  behavioral data leaves the device.
+- Persisted data stays local: settings, watch history, favorites and the
+  personalization profile in SQLite; the OAuth session (if the user signs in)
+  in the OS keyring; plus the bounded thumbnail cache. All clearable from
+  Settings or by deleting app data.
 
 ## YouTube policy rules (non-negotiable)
 
-- Playback uses the official embedded player only.
-- No stream extraction, no DRM circumvention, no ad blocking.
-- Do not obscure the player's own controls or branding.
+- Discovery/metadata uses the official YouTube Data API v3 only, within quota.
+- Public-video playback uses the optional, user-installed yt-dlp resolver —
+  disclosed as non-official in-app and in `docs/compliance.md`; it may break
+  or conflict with YouTube ToS, and it is never a requirement for local-file
+  or direct-URL playback.
+- No DRM circumvention, no ad blocking, no private or age-restricted bypass
+  (these fail with explicit, typed error messages).
 - Respect API quotas; the in-app quota tracker must stay accurate.
 
 ## Submitting changes

@@ -2,7 +2,7 @@
 
 **Document:** `docs/competitive_design_v1.0.md` · Version 1.0
 **Base spec:** `docs/implement_v1.0.md` (constraints, phases, DoD) · Read that first.
-**Status (2026-12):** performance-mode budgets, diagnostics UI, and benchmark results are **not yet implemented** — only the fixed defaults they will configure exist (256 MB cache cap, 4-way thumbnail concurrency). Everything below is the design those features must follow.
+**Status (2026-12):** performance-mode budgets and the diagnostics UI are **implemented** (Performance/Balanced/Ultra Eco with per-mode cache caps and thumbnail concurrency in `crates/core/src/config.rs`, opt-in RSS diagnostics per ADR-008). Benchmark results on target hardware are still pending (`docs/benchmarks.md`, `benches/` stay empty until measured). Everything below is the design those features follow.
 
 **Philosophy:** Performance First, Zero WebView, Native Everything.
 **Priority order:** PERFORMANCE > MEMORY EFFICIENCY > STABILITY > SIMPLICITY > FEATURES (security, licensing, platform compatibility are constraints, not trade-offs).
