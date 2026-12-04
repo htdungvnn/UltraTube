@@ -1,4 +1,4 @@
-export enum Page { home, search, player, history, favorites, settings }
+export enum Page { home, player }
 
 export struct VideoItem {
     video-id: string,
@@ -9,7 +9,6 @@ export struct VideoItem {
     published: string,
     thumbnail-url: string,
     thumbnail: image,
-    favorite: bool,
 }
 
 export struct PageState {

@@ -2,13 +2,7 @@ import { Theme, VideoItem } from "../common.slint";
 
 export component VideoCard inherits Rectangle {
     in property <VideoItem> item;
-    in property <bool> removable;
-    in property <bool> dismissible;
     callback clicked;
-    callback toggle-favorite;
-    callback remove;
-    callback not-interested;
-    callback hide-channel;
 
     height: 78px;
     border-radius: 8px;
@@ -78,39 +72,6 @@ export component VideoCard inherits Rectangle {
                 text: root.item.published;
                 color: Theme.text-dim;
                 font-size: 11px;
-            }
-        }
-
-        Rectangle {
-            width: 30px;
-
-            fav-area := TouchArea {
-                clicked => { root.toggle-favorite(); }
-            }
-
-            Text {
-                text: root.item.favorite ? "★" : "☆";
-                color: root.item.favorite ? #ffd75e : Theme.text-dim;
-                font-size: 17px;
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-            }
-        }
-
-        Rectangle {
-            width: root.removable ? 30px : 0px;
-            visible: root.removable;
-
-            remove-area := TouchArea {
-                clicked => { root.remove(); }
-            }
-
-            Text {
-                text: "✕";
-                color: Theme.text-dim;
-                font-size: 15px;
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
             }
         }
     }

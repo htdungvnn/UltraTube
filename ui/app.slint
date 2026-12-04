@@ -1,15 +1,11 @@
 import { Page, Theme, VideoItem, PageState } from "common.slint";
 export { Page, VideoItem, PageState }
-import { SideBar } from "components/sidebar.slint";
 import { HomePage } from "pages/home.slint";
-import { SearchPage } from "pages/search.slint";
 import { PlayerPage } from "pages/player.slint";
-import { HistoryPage } from "pages/history.slint";
-import { FavoritesPage } from "pages/favorites.slint";
-import { SettingsPage } from "pages/settings.slint";
 
 export component AppWindow inherits Window {
     title: "UltraTube";
+    icon: @image-url("../../docs/logo.png");
     preferred-width: 1200px;
     preferred-height: 800px;
     min-width: 840px;
@@ -17,60 +13,34 @@ export component AppWindow inherits Window {
     background: Theme.bg;
 
     in-out property <Page> current-page: Page.home;
-    in property <string> quota-text;
     in property <string> status-text;
-    in property <string> playback-backend-text;
-    in property <string> playback-status-text;
-    in property <string> ytdlp-status-text;
-    in-out property <bool> ytdlp-enabled: true;
-    in-out property <int> performance-mode-index;
-    in-out property <bool> diagnostics-enabled;
-    in property <string> diagnostics-text;
-    in-out property <bool> personalization-enabled;
-    in-out property <bool> history-enabled;
-    in-out property <bool> search-history-enabled;
-    in-out property <bool> sponsorblock-enabled;
-    in-out property <int> sponsorblock-mode-index;
-    in-out property <int> home-mode-index;
     in property <string> region-code;
+    in property <bool> has-api-key;
 
-    in property <[VideoItem]> home-videos;
-    in property <PageState> home-state;
+    in property <[VideoItem]> explore-videos;
+    in property <PageState> explore-state;
     in property <[string]> category-titles;
     in-out property <int> category-index;
-    in property <bool> home-has-more;
+    in property <bool> explore-has-more;
 
     in property <[VideoItem]> search-videos;
     in property <PageState> search-state;
     in property <bool> search-has-more;
 
-    in property <[VideoItem]> history-videos;
-    in property <PageState> history-state;
-
-    in property <[VideoItem]> favorites-videos;
-    in property <PageState> favorites-state;
-
     in property <string> player-title;
     in property <string> player-channel;
     in property <string> player-decode-text;
     in property <string> player-stats-text;
-    in property <bool> player-skip-available;
-    in property <string> player-skip-label;
     in property <string> player-state-text;
     in property <bool> player-playing;
-    in property <bool> player-favorite;
     in property <float> player-position;
     in property <float> player-duration;
     in property <float> player-volume;
     in property <string> player-position-text;
     in property <string> player-duration-text;
 
-    in-out property <string> settings-api-key;
-    in-out property <string> settings-region;
-    in-out property <string> player-open-path;
-    in-out property <string> player-open-url;
+    in-out property <string> new-api-key;
 
-    callback navigate(Page);
     callback refresh-home();
     callback load-more-home();
     callback category-changed(int);
@@ -78,155 +48,52 @@ export component AppWindow inherits Window {
     callback submit-search(string);
     callback load-more-search();
     callback open-video(VideoItem);
-    callback toggle-favorite(VideoItem) -> bool;
-    callback remove-history(VideoItem);
-    callback clear-history();
-    callback clear-favorites();
+    callback save-api-key();
     callback play-pause();
     callback seek(float);
     callback volume-changed(float);
     callback toggle-fullscreen();
     callback player-back();
-    callback player-toggle-favorite();
-    callback open-local-file();
-    callback open-authorized-url();
-    callback set-ytdlp-enabled(bool);
-    callback set-performance-mode(int);
-    callback set-diagnostics-enabled(bool);
-    callback set-personalization-enabled(bool);
-    callback set-history-enabled(bool);
-    callback set-search-history-enabled(bool);
-    callback set-sponsorblock-enabled(bool);
-    callback set-sponsorblock-mode(int);
-    callback reset-recommendations();
-    callback clear-all-data();
-    callback not-interested(VideoItem);
-    callback hide-channel(VideoItem);
-    callback home-mode-changed(int);
-    callback skip-segment();
-    callback save-api-key(string);
-    callback save-region(string);
-    callback clear-cache();
 
-    HorizontalLayout {
-        SideBar {
-            current-page: root.current-page;
-            quota-text: root.quota-text;
-            status-text: root.status-text;
-            navigate(page) => { root.navigate(page); }
-        }
+    home-view := HomePage {
+        visible: root.current-page == Page.home;
+        explore-videos: root.explore-videos;
+        explore-state: root.explore-state;
+        search-videos: root.search-videos;
+        search-state: root.search-state;
+        category-titles: root.category-titles;
+        category-index <=> root.category-index;
+        has-more: root.explore-has-more;
+        region-code: root.region-code;
+        has-api-key: root.has-api-key;
+        status-text: root.status-text;
+        new-api-key <=> root.new-api-key;
+        load-more => { root.load-more-home(); }
+        open-video(video) => { root.open-video(video); }
+        category-changed(index) => { root.category-changed(index); }
+        search-changed(text) => { root.search-changed(text); }
+        submit-search(text) => { root.submit-search(text); }
+        save-api-key => { root.save-api-key(); }
+    }
 
-        Rectangle {
-            HomePage {
-                visible: root.current-page == Page.home;
-                videos: root.home-videos;
-                page-state: root.home-state;
-                category-titles: root.category-titles;
-                category-index <=> root.category-index;
-                has-more: root.home-has-more;
-                region-code: root.region-code;
-                load-more => { root.load-more-home(); }
-                open-video(video) => { root.open-video(video); }
-                toggle-favorite(video) => { root.toggle-favorite(video); }
-                not-interested(video) => { root.not-interested(video); }
-                hide-channel(video) => { root.hide-channel(video); }
-                category-changed(index) => { root.category-changed(index); }
-                home-mode-index <=> root.home-mode-index;
-                home-mode-changed(index) => { root.home-mode-changed(index); }
-            }
-
-            SearchPage {
-                visible: root.current-page == Page.search;
-                videos: root.search-videos;
-                page-state: root.search-state;
-                has-more: root.search-has-more;
-                search-changed(text) => { root.search-changed(text); }
-                submit(text) => { root.submit-search(text); }
-                load-more => { root.load-more-search(); }
-                open-video(video) => { root.open-video(video); }
-                toggle-favorite(video) => { root.toggle-favorite(video); }
-            }
-
-            player-view := PlayerPage {
-                visible: root.current-page == Page.player;
-                title: root.player-title;
-                channel: root.player-channel;
-                state-text: root.player-state-text;
-                decode-text: root.player-decode-text;
-                stats-text: root.player-stats-text;
-                open-path <=> root.player-open-path;
-                open-url <=> root.player-open-url;
-                skip-available: root.player-skip-available;
-                skip-label: root.player-skip-label;
-                skip-segment => { root.skip-segment(); }
-                playing: root.player-playing;
-                favorite: root.player-favorite;
-                position: root.player-position;
-                duration: root.player-duration;
-                volume: root.player-volume;
-                position-text: root.player-position-text;
-                duration-text: root.player-duration-text;
-                play-pause => { root.play-pause(); }
-                seek(seconds) => { root.seek(seconds); }
-                volume-changed(value) => { root.volume-changed(value); }
-                toggle-fullscreen => { root.toggle-fullscreen(); }
-                back => { root.player-back(); }
-                toggle-favorite => { root.player-toggle-favorite(); }
-                open-local-file => { root.open-local-file(); }
-                open-authorized-url => { root.open-authorized-url(); }
-            }
-
-            HistoryPage {
-                visible: root.current-page == Page.history;
-                videos: root.history-videos;
-                page-state: root.history-state;
-                open-video(video) => { root.open-video(video); }
-                toggle-favorite(video) => { root.toggle-favorite(video); }
-                remove-video(video) => { root.remove-history(video); }
-                clear-all => { root.clear-history(); }
-            }
-
-            FavoritesPage {
-                visible: root.current-page == Page.favorites;
-                videos: root.favorites-videos;
-                page-state: root.favorites-state;
-                open-video(video) => { root.open-video(video); }
-                toggle-favorite(video) => { root.toggle-favorite(video); }
-                clear-all => { root.clear-favorites(); }
-            }
-
-            SettingsPage {
-                visible: root.current-page == Page.settings;
-                api-key <=> root.settings-api-key;
-                region <=> root.settings-region;
-                quota-text: root.quota-text;
-                playback-backend-text: root.playback-backend-text;
-                playback-status-text: root.playback-status-text;
-                ytdlp-status-text: root.ytdlp-status-text;
-                ytdlp-enabled <=> root.ytdlp-enabled;
-                performance-mode-index <=> root.performance-mode-index;
-                diagnostics-enabled <=> root.diagnostics-enabled;
-                diagnostics-text: root.diagnostics-text;
-                save-api-key(key) => { root.save-api-key(key); }
-                save-region(region) => { root.save-region(region); }
-                clear-cache => { root.clear-cache(); }
-                set-ytdlp-enabled(enabled) => { root.set-ytdlp-enabled(enabled); }
-                set-performance-mode(index) => { root.set-performance-mode(index); }
-                set-diagnostics-enabled(enabled) => { root.set-diagnostics-enabled(enabled); }
-                personalization-enabled <=> root.personalization-enabled;
-                history-enabled <=> root.history-enabled;
-                search-history-enabled <=> root.search-history-enabled;
-                sponsorblock-enabled <=> root.sponsorblock-enabled;
-                sponsorblock-mode-index <=> root.sponsorblock-mode-index;
-                set-personalization-enabled(enabled) => { root.set-personalization-enabled(enabled); }
-                set-history-enabled(enabled) => { root.set-history-enabled(enabled); }
-                set-search-history-enabled(enabled) => { root.set-search-history-enabled(enabled); }
-                set-sponsorblock-enabled(enabled) => { root.set-sponsorblock-enabled(enabled); }
-                set-sponsorblock-mode(index) => { root.set-sponsorblock-mode(index); }
-                reset-recommendations => { root.reset-recommendations(); }
-                clear-all-data => { root.clear-all-data(); }
-            }
-        }
+    player-view := PlayerPage {
+        visible: root.current-page == Page.player;
+        title: root.player-title;
+        channel: root.player-channel;
+        state-text: root.player-state-text;
+        decode-text: root.player-decode-text;
+        stats-text: root.player-stats-text;
+        playing: root.player-playing;
+        position: root.player-position;
+        duration: root.player-duration;
+        volume: root.player-volume;
+        position-text: root.player-position-text;
+        duration-text: root.player-duration-text;
+        play-pause => { root.play-pause(); }
+        seek(seconds) => { root.seek(seconds); }
+        volume-changed(value) => { root.volume-changed(value); }
+        toggle-fullscreen => { root.toggle-fullscreen(); }
+        back => { root.player-back(); }
     }
 
     changed current-page => {

@@ -1,7 +1,4 @@
 pub mod cache;
-pub mod favorites;
-pub mod history;
-pub mod preferences;
 pub mod settings;
 
 use std::path::Path;
@@ -10,61 +7,13 @@ use std::sync::{Arc, Mutex};
 use ultratube_core::{Error, Result};
 
 const MIGRATIONS: &[&str] = &[
-    // v1 - base schema
+    // v1 - settings only. Databases created by older builds keep their extra
+    // tables on disk; this build neither reads nor writes them.
     "
-CREATE TABLE IF NOT EXISTS history (
-    video_id TEXT PRIMARY KEY,
-    title TEXT NOT NULL,
-    channel_title TEXT NOT NULL DEFAULT '',
-    thumbnail_url TEXT,
-    duration_secs INTEGER,
-    position_secs INTEGER NOT NULL DEFAULT 0,
-    watched_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_history_watched ON history(watched_at DESC);
-CREATE TABLE IF NOT EXISTS favorites (
-    video_id TEXT PRIMARY KEY,
-    title TEXT NOT NULL,
-    channel_title TEXT NOT NULL DEFAULT '',
-    thumbnail_url TEXT,
-    duration_secs INTEGER,
-    added_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_favorites_added ON favorites(added_at DESC);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
-",
-    // v2 - personalization (accountless local preference profile)
-    "
-CREATE TABLE IF NOT EXISTS topic_preferences (
-    topic_id TEXT PRIMARY KEY,
-    weight REAL NOT NULL DEFAULT 0,
-    updated_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_topic_prefs_weight ON topic_preferences(weight DESC);
-CREATE TABLE IF NOT EXISTS channel_preferences (
-    channel_id TEXT PRIMARY KEY,
-    weight REAL NOT NULL DEFAULT 0,
-    hidden INTEGER NOT NULL DEFAULT 0,
-    updated_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_channel_prefs_weight ON channel_preferences(weight DESC);
-CREATE TABLE IF NOT EXISTS recommendation_feedback (
-    video_id TEXT NOT NULL,
-    feedback_type TEXT NOT NULL,
-    created_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_feedback_created ON recommendation_feedback(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_feedback_video ON recommendation_feedback(video_id);
-CREATE TABLE IF NOT EXISTS search_history (
-    query TEXT PRIMARY KEY,
-    last_used_at INTEGER NOT NULL,
-    use_count INTEGER NOT NULL DEFAULT 1
-);
-CREATE INDEX IF NOT EXISTS idx_search_history_used ON search_history(last_used_at DESC);
-ALTER TABLE history ADD COLUMN completion_rate REAL NOT NULL DEFAULT 0;
 ",
 ];
 

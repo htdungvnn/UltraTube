@@ -1,4 +1,3 @@
-import { Button, LineEdit } from "std-widgets.slint";
 import { Theme } from "../common.slint";
 import { PlayerControls } from "../components/player_controls.slint";
 
@@ -9,25 +8,16 @@ export component PlayerPage inherits Rectangle {
     in property <string> decode-text;
     in property <string> stats-text;
     in property <bool> playing;
-    in property <bool> favorite;
     in property <float> position;
     in property <float> duration;
     in property <float> volume;
     in property <string> position-text;
     in property <string> duration-text;
-    in-out property <string> open-path;
-    in-out property <string> open-url;
-    in property <bool> skip-available;
-    in property <string> skip-label;
     callback play-pause();
     callback seek(float);
     callback volume-changed(float);
     callback toggle-fullscreen();
     callback back();
-    callback toggle-favorite();
-    callback open-local-file();
-    callback open-authorized-url();
-    callback skip-segment();
 
     public function focus-player() {
         keys.focus();
@@ -76,7 +66,7 @@ export component PlayerPage inherits Rectangle {
                     color: Theme.text;
                     font-size: 16px;
                     x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
+                    y: (parent.height - self.height) / 2;
                 }
             }
 
@@ -100,20 +90,6 @@ export component PlayerPage inherits Rectangle {
             }
 
             Rectangle { horizontal-stretch: 1; }
-
-            Rectangle {
-                width: 30px;
-                fav-area := TouchArea {
-                    clicked => { root.toggle-favorite(); }
-                }
-                Text {
-                    text: root.favorite ? "★" : "☆";
-                    color: root.favorite ? #ffd75e : Theme.text-dim;
-                    font-size: 18px;
-                    x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                }
-            }
         }
 
         Rectangle {
@@ -143,45 +119,6 @@ export component PlayerPage inherits Rectangle {
                 font-size: 10px;
                 x: 10px;
                 y: parent.height - self.height - 22px;
-            }
-        }
-
-        HorizontalLayout {
-            alignment: center;
-            padding-bottom: 6px;
-            Button {
-                text: "Skip segment";
-                visible: root.skip-available;
-                clicked => { root.skip-segment(); }
-            }
-        }
-
-        Rectangle {
-            height: 56px;
-            background: Theme.surface;
-
-            HorizontalLayout {
-                padding: 8px;
-                padding-left: 12px;
-                padding-right: 12px;
-                spacing: 8px;
-
-                LineEdit {
-                    placeholder-text: "Path to a local video file";
-                    text <=> root.open-path;
-                }
-                Button {
-                    text: "Open file";
-                    clicked => { root.open-local-file(); }
-                }
-                LineEdit {
-                    placeholder-text: "https:// direct media url";
-                    text <=> root.open-url;
-                }
-                Button {
-                    text: "Play url";
-                    clicked => { root.open-authorized-url(); }
-                }
             }
         }
 
