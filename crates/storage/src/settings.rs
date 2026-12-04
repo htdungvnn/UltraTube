@@ -40,11 +40,20 @@ mod tests {
         let db = Database::open_in_memory().expect("db");
         assert_eq!(db.settings_get("api_key").expect("get"), None);
         db.settings_set("api_key", "abc").expect("set");
-        assert_eq!(db.settings_get("api_key").expect("get").as_deref(), Some("abc"));
+        assert_eq!(
+            db.settings_get("api_key").expect("get").as_deref(),
+            Some("abc")
+        );
         db.settings_set("api_key", "def").expect("overwrite");
-        assert_eq!(db.settings_get("api_key").expect("get").as_deref(), Some("def"));
+        assert_eq!(
+            db.settings_get("api_key").expect("get").as_deref(),
+            Some("def")
+        );
         db.settings_set("region_code", "US").expect("set other key");
-        assert_eq!(db.settings_get("region_code").expect("get").as_deref(), Some("US"));
+        assert_eq!(
+            db.settings_get("region_code").expect("get").as_deref(),
+            Some("US")
+        );
         assert!(db.settings_delete("api_key").expect("delete"));
         assert_eq!(db.settings_get("api_key").expect("get"), None);
     }

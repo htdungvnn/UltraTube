@@ -4,6 +4,7 @@ pub mod ytdlp;
 
 pub use local::LocalResolver;
 pub use source::{
-    AuthorizedUrlRules, MediaSource, ResolvedSource, ResolveError, ResolveFailureKind, SourceResolver,
+    AuthorizedUrlRules, MediaSource, ResolveError, ResolveFailureKind, ResolvedSource,
+    SourceResolver,
 };
 pub use ytdlp::YtDlpResolver;

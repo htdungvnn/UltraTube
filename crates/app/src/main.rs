@@ -4,17 +4,28 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
-use ultratube_core::config::Config;
-use ultratube_core::models::{format_duration, validate_video_id, Category, Video};
+use ultratube_core::config::{Config, PerformanceMode};
+use ultratube_core::errors::Error as CoreError;
+use ultratube_core::models::{Category, Video, format_duration, validate_video_id};
+use ultratube_core::recommend::{
+    FeedbackSignals, Profile as RecProfile, RankOptions, WatchSignals, personalize,
+};
 use ultratube_discovery::client::Client;
-use ultratube_discovery::{explore, search, ExploreParams, SearchParams};
-use ultratube_playback::engine::{PlaybackState, PlayerCommand, PlayerEvent};
+use ultratube_discovery::sponsorblock::SkipController;
+use ultratube_discovery::{ExploreParams, SearchParams, SponsorBlockClient, SkipMode, explore, search};
+use ultratube_playback::engine::PlayerCommand;
+#[cfg(feature = "native-playback")]
+use ultratube_playback::engine::{PlaybackState, PlayerEvent};
 use ultratube_resolver::{
     LocalResolver, MediaSource, ResolveError, ResolvedSource, SourceResolver, YtDlpResolver,
 };
-use ultratube_storage::cache::{cache_key, BoundedDiskCache};
 use ultratube_storage::Database;
+use ultratube_storage::cache::{BoundedDiskCache, cache_key};
+use ultratube_storage::preferences;
+use std::cell::Cell;
 
+#[cfg(feature = "native-playback")]
+use ultratube_playback::engine::stats_label;
 #[cfg(feature = "native-playback")]
 use ultratube_playback::mpv::MpvEngine;
 
@@ -87,9 +98,22 @@ struct App {
     search_text: RefCell<String>,
     search_cancel: RefCell<Option<tokio::sync::oneshot::Sender<()>>>,
     debounce_timer: slint::Timer,
+    diagnostics_timer: slint::Timer,
+    mode: RefCell<PerformanceMode>,
     player: RefCell<PlayerCore>,
     current_video: RefCell<Option<Video>>,
     page_before_player: RefCell<Page>,
+    home_source: RefCell<Vec<Video>>,
+    home_trending: Cell<bool>,
+    personalization: Cell<bool>,
+    history_enabled: Cell<bool>,
+    search_history_enabled: Cell<bool>,
+    sponsorblock: Arc<SponsorBlockClient>,
+    sponsorblock_enabled: Cell<bool>,
+    sponsorblock_mode: Cell<SkipMode>,
+    skip_controller: RefCell<Option<SkipController>>,
+    skip_target: Cell<f64>,
+    pending_position: Cell<f64>,
 }
 
 fn to_ui_item(v: &Video, favorite: bool) -> VideoItem {
@@ -97,8 +121,15 @@ fn to_ui_item(v: &Video, favorite: bool) -> VideoItem {
         video_id: v.id.clone().into(),
         title: v.title.clone().into(),
         channel: v.channel_title.clone().into(),
-        duration: v.duration_secs.map(format_duration).unwrap_or_default().into(),
-        duration_secs: v.duration_secs.map(|d| d.min(i32::MAX as u64) as i32).unwrap_or(0),
+        duration: v
+            .duration_secs
+            .map(format_duration)
+            .unwrap_or_default()
+            .into(),
+        duration_secs: v
+            .duration_secs
+            .map(|d| d.min(i32::MAX as u64) as i32)
+            .unwrap_or(0),
         published: published_label(v.published_at.as_deref()).into(),
         thumbnail_url: v.thumbnail_url.clone().unwrap_or_default().into(),
         thumbnail: slint::Image::default(),
@@ -118,7 +149,11 @@ fn video_from_item(item: &VideoItem) -> Video {
         id: item.video_id.to_string(),
         title: item.title.to_string(),
         channel_title: item.channel.to_string(),
-        duration_secs: if item.duration_secs > 0 { Some(item.duration_secs as u64) } else { None },
+        duration_secs: if item.duration_secs > 0 {
+            Some(item.duration_secs as u64)
+        } else {
+            None
+        },
         thumbnail_url: if item.thumbnail_url.is_empty() {
             None
         } else {
@@ -142,11 +177,11 @@ fn set_favorite_flag(kind: ListKind, video_id: &str, fav: bool) {
     model_slot(kind).with(|slot| {
         if let Some(model) = slot.borrow().as_ref() {
             for i in 0..model.row_count() {
-                if let Some(mut item) = model.row_data(i) {
-                    if item.video_id.as_str() == video_id {
-                        item.favorite = fav;
-                        model.set_row_data(i, item);
-                    }
+                if let Some(mut item) = model.row_data(i)
+                    && item.video_id.as_str() == video_id
+                {
+                    item.favorite = fav;
+                    model.set_row_data(i, item);
                 }
             }
         }
@@ -175,7 +210,9 @@ fn queue_thumbnails(app: &App, kind: ListKind, urls: Vec<(usize, String)>) {
     if urls.is_empty() {
         return;
     }
-    let sem = Arc::new(tokio::sync::Semaphore::new(app.config.thumbnail_concurrency));
+    let sem = Arc::new(tokio::sync::Semaphore::new(
+        app.config.thumbnail_concurrency,
+    ));
     for (idx, url) in urls {
         let sem = sem.clone();
         let client = app.client.clone();
@@ -202,18 +239,17 @@ fn queue_thumbnails(app: &App, kind: ListKind, urls: Vec<(usize, String)>) {
             };
             let _ = slint::invoke_from_event_loop(move || {
                 model_slot(kind).with(|slot| {
-                    if let Some(model) = slot.borrow().as_ref() {
-                        if let Some(mut item) = model.row_data(idx) {
-                            if let Some(path) = &path {
-                                match slint::Image::load_from_path(path) {
-                                    Ok(image) => {
-                                        item.thumbnail = image;
-                                        model.set_row_data(idx, item);
-                                    }
-                                    Err(e) => {
-                                        tracing::debug!(error = %e, "thumbnail decode failed")
-                                    }
-                                }
+                    if let Some(model) = slot.borrow().as_ref()
+                        && let Some(mut item) = model.row_data(idx)
+                        && let Some(path) = &path
+                    {
+                        match slint::Image::load_from_path(path) {
+                            Ok(image) => {
+                                item.thumbnail = image;
+                                model.set_row_data(idx, item);
+                            }
+                            Err(e) => {
+                                tracing::debug!(error = %e, "thumbnail decode failed")
                             }
                         }
                     }
@@ -251,6 +287,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .settings_get("ytdlp_enabled")?
         .map(|value| value != "0")
         .unwrap_or(true);
+    let mode = db
+        .settings_get("performance_mode")?
+        .and_then(|key| PerformanceMode::parse(&key))
+        .unwrap_or_default();
+    let personalization_enabled = db
+        .settings_get("personalization_enabled")?
+        .map(|value| value != "0")
+        .unwrap_or(true);
+    let history_enabled = db
+        .settings_get("history_enabled")?
+        .map(|value| value != "0")
+        .unwrap_or(true);
+    let search_history_enabled = db
+        .settings_get("search_history_enabled")?
+        .map(|value| value != "0")
+        .unwrap_or(true);
+    let sponsorblock_enabled = db
+        .settings_get("sponsorblock_enabled")?
+        .map(|value| value != "0")
+        .unwrap_or(true);
+    let sponsorblock_mode = db
+        .settings_get("sponsorblock_skip_mode")?
+        .and_then(|key| SkipMode::parse(&key))
+        .unwrap_or_default();
+    let sponsorblock_categories: Vec<String> = db
+        .settings_get("sponsorblock_categories")?
+        .map(|value| {
+            value
+                .split(',')
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_else(|| ultratube_discovery::sponsorblock::DEFAULT_CATEGORIES.iter().map(|c| c.to_string()).collect());
+    let sponsorblock = Arc::new(SponsorBlockClient::new(config.http_timeout, sponsorblock_categories)?);
     let region = stored_region
         .filter(|r| r.len() == 2 && r.chars().all(|c| c.is_ascii_alphabetic()))
         .unwrap_or_else(|| config.region_code.clone());
@@ -259,12 +331,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let favorite_ids: HashSet<String> = db.favorite_ids()?;
     let ytdlp = Arc::new(YtDlpResolver::new());
     ytdlp.set_enabled(ytdlp_enabled);
+    cache.set_max_bytes(mode.budgets().thumbnail_cache_bytes);
 
     let ui = AppWindow::new()?;
     ui.set_playback_backend_text(ultratube_platform::playback_backend_name().into());
     ui.set_playback_status_text(ultratube_platform::surface_integration_status().into());
     ui.set_ytdlp_enabled(ytdlp_enabled);
     ui.set_ytdlp_status_text("yt-dlp: not checked yet (probed on demand)".into());
+    ui.set_performance_mode_index(mode.index() as i32);
+    ui.set_diagnostics_text("Diagnostics are disabled.".into());
+    ui.set_personalization_enabled(personalization_enabled);
+    ui.set_history_enabled(history_enabled);
+    ui.set_search_history_enabled(search_history_enabled);
+    ui.set_sponsorblock_enabled(sponsorblock_enabled);
+    ui.set_sponsorblock_mode_index(sponsorblock_mode.index());
     ui.set_region_code(region.clone().into());
     ui.set_player_volume(1.0);
 
@@ -284,9 +364,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         search_text: RefCell::new(String::new()),
         search_cancel: RefCell::new(None),
         debounce_timer: slint::Timer::default(),
+        diagnostics_timer: slint::Timer::default(),
+        mode: RefCell::new(mode),
         player: RefCell::new(PlayerCore::new()),
         current_video: RefCell::new(None),
         page_before_player: RefCell::new(Page::Home),
+        home_source: RefCell::new(Vec::new()),
+        home_trending: Cell::new(false),
+        personalization: Cell::new(personalization_enabled),
+        history_enabled: Cell::new(history_enabled),
+        search_history_enabled: Cell::new(search_history_enabled),
+        sponsorblock,
+        sponsorblock_enabled: Cell::new(sponsorblock_enabled),
+        sponsorblock_mode: Cell::new(sponsorblock_mode),
+        skip_controller: RefCell::new(None),
+        skip_target: Cell::new(0.0),
+        pending_position: Cell::new(0.0),
     });
     APP.with(|slot| *slot.borrow_mut() = Some(app.clone()));
 
@@ -301,7 +394,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         refresh_categories(&app);
         refresh_home(&app, false);
     } else {
-        set_status(&ui, "Set your YouTube Data API key in Settings to load videos.");
+        set_status(
+            &ui,
+            "Set your YouTube Data API key in Settings to load videos.",
+        );
     }
     update_quota_text(&ui, &app.client);
 
@@ -323,8 +419,21 @@ fn wire_navigation(app: &Rc<App>) {
                 match page {
                     Page::History => refresh_history(&app),
                     Page::Favorites => refresh_favorites(&app),
-                    Page::Settings => probe_ytdlp_status(&app),
+                    Page::Settings => {
+                        probe_ytdlp_status(&app);
+                        if app
+                            .ui
+                            .upgrade()
+                            .map(|ui| ui.get_diagnostics_enabled())
+                            .unwrap_or(false)
+                        {
+                            start_diagnostics(&app);
+                        } else {
+                            app.diagnostics_timer.stop();
+                        }
+                    }
                     Page::Home => {
+                        app.diagnostics_timer.stop();
                         let empty = existing_model(ListKind::Home)
                             .map(|m| m.row_count() == 0)
                             .unwrap_or(true);
@@ -332,7 +441,9 @@ fn wire_navigation(app: &Rc<App>) {
                             refresh_home(&app, false);
                         }
                     }
-                    _ => {}
+                    _ => {
+                        app.diagnostics_timer.stop();
+                    }
                 }
                 if let Some(ui) = app.ui.upgrade() {
                     ui.set_current_page(page);
@@ -431,7 +542,10 @@ fn refresh_home(app: &Rc<App>, _keep_scroll: bool) {
 
 fn refresh_home_with_token(app: &Rc<App>, token: Option<String>, append: bool) {
     let Some(ui) = app.ui.upgrade() else { return };
-    ui.set_home_state(PageState { loading: true, error: "".into() });
+    ui.set_home_state(PageState {
+        loading: true,
+        error: "".into(),
+    });
     if !append {
         ui.set_home_has_more(false);
     }
@@ -464,40 +578,123 @@ fn finish_home(
             app.next_tokens
                 .borrow_mut()
                 .insert(ListKind::Home, page.next_page_token.clone());
-            let thumb_urls = thumbnail_urls(&page.items);
-            let items: Vec<VideoItem> = page
-                .items
-                .iter()
-                .map(|v| to_ui_item(v, app.favorites.borrow().contains(&v.id)))
-                .collect();
-            let existing = if append { existing_model(ListKind::Home) } else { None };
-            let offset = match existing {
-                Some(model) => {
-                    let offset = model.row_count();
-                    for item in items {
-                        model.push(item);
-                    }
-                    offset
-                }
-                None => {
-                    let model = set_model(ListKind::Home, items);
-                    ui.set_home_videos(ModelRc::from(model));
-                    0
-                }
-            };
-            let urls = if offset > 0 {
-                thumb_urls.into_iter().map(|(i, u)| (i + offset, u)).collect()
+            if append {
+                app.home_source.borrow_mut().extend(page.items.iter().cloned());
             } else {
-                thumb_urls
-            };
-            queue_thumbnails(app, ListKind::Home, urls);
-            ui.set_home_state(PageState { loading: false, error: "".into() });
+                *app.home_source.borrow_mut() = page.items.clone();
+            }
             ui.set_home_has_more(page.next_page_token.is_some());
+            render_home(app);
             update_quota_text(&ui, &app.client);
         }
         Err(e) => {
-            ui.set_home_state(PageState { loading: false, error: e.to_string().into() });
+            ui.set_home_state(PageState {
+                loading: false,
+                error: e.to_string().into(),
+            });
             update_quota_text(&ui, &app.client);
+        }
+    }
+}
+
+fn render_home(app: &App) {
+    let Some(ui) = app.ui.upgrade() else { return };
+    ui.set_home_state(PageState {
+        loading: true,
+        error: "".into(),
+    });
+    let videos = app.home_source.borrow().clone();
+    let favorite_ids = app.favorites.borrow().clone();
+    let trending = app.home_trending.get();
+    let personalization = app.personalization.get();
+    let db = app.db.clone();
+    let rt = app.rt.clone();
+    rt.spawn(async move {
+        let ranked = tokio::task::spawn_blocking(move || {
+            rank_home(&db, videos, favorite_ids, trending, personalization)
+        })
+        .await
+        .unwrap_or_else(|e| Err(ultratube_core::Error::Storage(e.to_string())));
+        let _ = slint::invoke_from_event_loop(move || {
+            with_app(|app| render_home_done(app, ranked));
+        });
+    });
+}
+
+fn rank_home(
+    db: &Database,
+    videos: Vec<Video>,
+    favorite_ids: HashSet<String>,
+    trending: bool,
+    personalization: bool,
+) -> ultratube_core::Result<Vec<Video>> {
+    if trending || !personalization {
+        return Ok(videos);
+    }
+    let profile = db.preference_profile()?;
+    if !profile.has_signal() {
+        return Ok(videos);
+    }
+    let history = db.history_list(50, 0)?;
+    let history_videos: Vec<Video> = history
+        .iter()
+        .map(|e| Video {
+            id: e.video_id.clone(),
+            ..Default::default()
+        })
+        .collect();
+    let signals = WatchSignals::from_history(&history_videos);
+    let mut positive = db.feedback_video_ids(preferences::FEEDBACK_FAVORITE, 100)?;
+    positive.extend(favorite_ids);
+    let feedback = FeedbackSignals {
+        positive,
+        negative: db.feedback_video_ids(preferences::FEEDBACK_NOT_INTERESTED, 200)?,
+    };
+    let dismissed = db.feedback_video_ids(preferences::FEEDBACK_NOT_INTERESTED, 200)?;
+    let options = RankOptions {
+        max_per_channel: 3,
+        discovery_ratio: 0.10,
+        now_unix: now_unix(),
+    };
+    Ok(personalize(
+        videos,
+        &profile,
+        &signals,
+        &feedback,
+        &dismissed,
+        &options,
+    ))
+}
+
+fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn render_home_done(app: &App, ranked: ultratube_core::Result<Vec<Video>>) {
+    let Some(ui) = app.ui.upgrade() else { return };
+    match ranked {
+        Ok(videos) => {
+            let thumb_urls = thumbnail_urls(&videos);
+            let items: Vec<VideoItem> = videos
+                .iter()
+                .map(|v| to_ui_item(v, app.favorites.borrow().contains(&v.id)))
+                .collect();
+            let model = set_model(ListKind::Home, items);
+            ui.set_home_videos(ModelRc::from(model));
+            ui.set_home_state(PageState {
+                loading: false,
+                error: "".into(),
+            });
+            queue_thumbnails(app, ListKind::Home, thumb_urls);
+        }
+        Err(e) => {
+            ui.set_home_state(PageState {
+                loading: false,
+                error: e.to_string().into(),
+            });
         }
     }
 }
@@ -565,8 +762,13 @@ fn start_search(app: &Rc<App>, query: String) {
         model_slot(ListKind::Search).with(|slot| *slot.borrow_mut() = None);
         app.next_tokens.borrow_mut().insert(ListKind::Search, None);
         if let Some(ui) = app.ui.upgrade() {
-            ui.set_search_videos(ModelRc::from(Rc::new(VecModel::<VideoItem>::from(Vec::new()))));
-            ui.set_search_state(PageState { loading: false, error: "".into() });
+            ui.set_search_videos(ModelRc::from(Rc::new(VecModel::<VideoItem>::from(
+                Vec::new(),
+            ))));
+            ui.set_search_state(PageState {
+                loading: false,
+                error: "".into(),
+            });
             ui.set_search_has_more(false);
         }
         return;
@@ -576,7 +778,10 @@ fn start_search(app: &Rc<App>, query: String) {
 
 fn run_search(app: &Rc<App>, query: String, token: Option<String>, append: bool) {
     let Some(ui) = app.ui.upgrade() else { return };
-    ui.set_search_state(PageState { loading: true, error: "".into() });
+    ui.set_search_state(PageState {
+        loading: true,
+        error: "".into(),
+    });
     let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel::<()>();
     *app.search_cancel.borrow_mut() = Some(cancel_tx);
     let client = app.client.clone();
@@ -617,7 +822,11 @@ fn finish_search(
                 .iter()
                 .map(|v| to_ui_item(v, app.favorites.borrow().contains(&v.id)))
                 .collect();
-            let existing = if append { existing_model(ListKind::Search) } else { None };
+            let existing = if append {
+                existing_model(ListKind::Search)
+            } else {
+                None
+            };
             let offset = match existing {
                 Some(model) => {
                     let offset = model.row_count();
@@ -633,17 +842,26 @@ fn finish_search(
                 }
             };
             let urls = if offset > 0 {
-                thumb_urls.into_iter().map(|(i, u)| (i + offset, u)).collect()
+                thumb_urls
+                    .into_iter()
+                    .map(|(i, u)| (i + offset, u))
+                    .collect()
             } else {
                 thumb_urls
             };
             queue_thumbnails(app, ListKind::Search, urls);
-            ui.set_search_state(PageState { loading: false, error: "".into() });
+            ui.set_search_state(PageState {
+                loading: false,
+                error: "".into(),
+            });
             ui.set_search_has_more(page.next_page_token.is_some());
             update_quota_text(&ui, &app.client);
         }
         Err(e) => {
-            ui.set_search_state(PageState { loading: false, error: e.to_string().into() });
+            ui.set_search_state(PageState {
+                loading: false,
+                error: e.to_string().into(),
+            });
             update_quota_text(&ui, &app.client);
         }
     }
@@ -665,11 +883,11 @@ fn wire_local_lists(app: &Rc<App>) {
                 model_slot(ListKind::History).with(|slot| {
                     if let Some(model) = slot.borrow().as_ref() {
                         for i in 0..model.row_count() {
-                            if let Some(entry) = model.row_data(i) {
-                                if entry.video_id == item.video_id {
-                                    model.remove(i);
-                                    break;
-                                }
+                            if let Some(entry) = model.row_data(i)
+                                && entry.video_id == item.video_id
+                            {
+                                model.remove(i);
+                                break;
                             }
                         }
                     }
@@ -717,7 +935,10 @@ fn wire_local_lists(app: &Rc<App>) {
 
 fn refresh_history(app: &Rc<App>) {
     let Some(ui) = app.ui.upgrade() else { return };
-    ui.set_history_state(PageState { loading: true, error: "".into() });
+    ui.set_history_state(PageState {
+        loading: true,
+        error: "".into(),
+    });
     let db = app.db.clone();
     let rt = app.rt.clone();
     rt.spawn(async move {
@@ -777,18 +998,27 @@ fn finish_history(
             drop(favorites);
             let model = set_model(ListKind::History, items);
             ui.set_history_videos(ModelRc::from(model));
-            ui.set_history_state(PageState { loading: false, error: "".into() });
+            ui.set_history_state(PageState {
+                loading: false,
+                error: "".into(),
+            });
             queue_thumbnails(app, ListKind::History, urls);
         }
         Err(e) => {
-            ui.set_history_state(PageState { loading: false, error: e.to_string().into() });
+            ui.set_history_state(PageState {
+                loading: false,
+                error: e.to_string().into(),
+            });
         }
     }
 }
 
 fn refresh_favorites(app: &Rc<App>) {
     let Some(ui) = app.ui.upgrade() else { return };
-    ui.set_favorites_state(PageState { loading: true, error: "".into() });
+    ui.set_favorites_state(PageState {
+        loading: true,
+        error: "".into(),
+    });
     let db = app.db.clone();
     let rt = app.rt.clone();
     rt.spawn(async move {
@@ -836,11 +1066,17 @@ fn finish_favorites(
                 .collect();
             let model = set_model(ListKind::Favorites, items);
             ui.set_favorites_videos(ModelRc::from(model));
-            ui.set_favorites_state(PageState { loading: false, error: "".into() });
+            ui.set_favorites_state(PageState {
+                loading: false,
+                error: "".into(),
+            });
             queue_thumbnails(app, ListKind::Favorites, urls);
         }
         Err(e) => {
-            ui.set_favorites_state(PageState { loading: false, error: e.to_string().into() });
+            ui.set_favorites_state(PageState {
+                loading: false,
+                error: e.to_string().into(),
+            });
         }
     }
 }
@@ -866,7 +1102,9 @@ fn toggle_favorite(app: &Rc<App>, item: &VideoItem) -> bool {
     rt.spawn(async move {
         let result = tokio::task::spawn_blocking(move || {
             if now_fav {
-                db.favorites_add(&ultratube_storage::favorites::FavoriteEntry::from(&video_clone))
+                db.favorites_add(&ultratube_storage::favorites::FavoriteEntry::from(
+                    &video_clone,
+                ))
             } else {
                 db.favorites_remove(&video_clone.id).map(|_| ())
             }
@@ -878,7 +1116,12 @@ fn toggle_favorite(app: &Rc<App>, item: &VideoItem) -> bool {
             tracing::warn!(error = %e, "favorite persistence failed");
         }
     });
-    for kind in [ListKind::Home, ListKind::Search, ListKind::History, ListKind::Favorites] {
+    for kind in [
+        ListKind::Home,
+        ListKind::Search,
+        ListKind::History,
+        ListKind::Favorites,
+    ] {
         set_favorite_flag(kind, &video.id, now_fav);
     }
     if let Some(ui) = app.ui.upgrade() {
@@ -924,7 +1167,14 @@ fn wire_player(app: &Rc<App>) {
                 if let Some(ui) = app.ui.upgrade() {
                     ui.set_player_playing(playing);
                 }
-                player_command(&app, if playing { PlayerCommand::Play } else { PlayerCommand::Pause });
+                player_command(
+                    &app,
+                    if playing {
+                        PlayerCommand::Play
+                    } else {
+                        PlayerCommand::Pause
+                    },
+                );
             });
     }
     {
@@ -1101,6 +1351,7 @@ fn playback_start(app: &Rc<App>, source: MediaSource) {
     ui.set_player_position_text("0:00".into());
     ui.set_player_duration_text("".into());
     ui.set_player_decode_text("".into());
+    ui.set_player_stats_text("".into());
     let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel::<()>();
     app.player.borrow_mut().resolve_cancel = Some(cancel_tx);
     let ytdlp = app.ytdlp.clone();
@@ -1149,7 +1400,9 @@ fn load_source(app: &App, source: &ResolvedSource) -> ultratube_core::Result<()>
     let mut player = app.player.borrow_mut();
     match player.engine.as_mut() {
         Some(engine) => engine.load(source),
-        None => Err(ultratube_core::Error::Playback("player engine unavailable".into())),
+        None => Err(ultratube_core::Error::Playback(
+            "player engine unavailable".into(),
+        )),
     }
 }
 
@@ -1162,15 +1415,17 @@ fn ensure_engine(app: &App) -> ultratube_core::Result<()> {
     let wid = app
         .ui
         .upgrade()
-        .and_then(|ui| ultratube_platform::mpv_wid_from_window_handle(&ui.window()).ok());
+        .and_then(|ui| {
+            ultratube_platform::mpv_wid_from_window_handle(&ui.window().window_handle()).ok()
+        });
     let engine = MpvEngine::new(tx, wid)?;
-    spawn_event_forwarder(app.ui.clone(), rx);
+    spawn_event_forwarder(rx);
     app.player.borrow_mut().engine = Some(engine);
     Ok(())
 }
 
 #[cfg(feature = "native-playback")]
-fn spawn_event_forwarder(ui: slint::Weak<AppWindow>, rx: std::sync::mpsc::Receiver<PlayerEvent>) {
+fn spawn_event_forwarder(rx: std::sync::mpsc::Receiver<PlayerEvent>) {
     let _ = std::thread::Builder::new()
         .name("ultratube-player-forward".into())
         .spawn(move || {
@@ -1199,7 +1454,10 @@ fn player_command(app: &App, command: PlayerCommand) {
     #[cfg(not(feature = "native-playback"))]
     {
         let _ = (app, &command);
-        tracing::debug!(?command, "player command ignored: build without native playback");
+        tracing::debug!(
+            ?command,
+            "player command ignored: build without native playback"
+        );
     }
 }
 
@@ -1246,6 +1504,9 @@ fn apply_player_event(app: &App, event: PlayerEvent) {
         PlayerEvent::DecodeChanged(label) => {
             ui.set_player_decode_text(format!("decode: {label}").into());
         }
+        PlayerEvent::StatsChanged(stats) => {
+            ui.set_player_stats_text(stats_label(&stats).into());
+        }
     }
 }
 
@@ -1279,13 +1540,50 @@ fn probe_ytdlp_status(app: &Rc<App>) {
     });
 }
 
+fn start_diagnostics(app: &Rc<App>) {
+    sample_diagnostics(app);
+    let timer_receiver = Rc::clone(app);
+    let sampler = Rc::clone(app);
+    timer_receiver.diagnostics_timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_secs(5),
+        move || {
+            sample_diagnostics(&sampler);
+        },
+    );
+}
+
+fn sample_diagnostics(app: &App) {
+    let Some(ui) = app.ui.upgrade() else { return };
+    match ultratube_platform::resident_memory_bytes() {
+        Some(bytes) => ui.set_diagnostics_text(
+            format!(
+                "App RSS: {:.1} MB (sampled every 5 s)",
+                bytes as f64 / 1_048_576.0
+            )
+            .into(),
+        ),
+        None => ui.set_diagnostics_text(
+            "App RSS: unavailable on this platform (no estimated values are shown)".into(),
+        ),
+    }
+}
+
 fn wire_settings(app: &Rc<App>, ui: &AppWindow) {
-    if let Ok(Some(key)) = app.db.settings_get("api_key") {
-        if app.config.api_key.is_none() {
-            ui.set_settings_api_key(key.into());
-        }
+    if let Ok(Some(key)) = app.db.settings_get("api_key")
+        && app.config.api_key.is_none()
+    {
+        ui.set_settings_api_key(key.into());
     }
     ui.set_settings_region(app.region.borrow().clone().into());
+    let diagnostics_enabled = app
+        .db
+        .settings_get("diagnostics_enabled")
+        .ok()
+        .flatten()
+        .map(|value| value != "0")
+        .unwrap_or(false);
+    ui.set_diagnostics_enabled(diagnostics_enabled);
 
     {
         let app = Rc::clone(app);
@@ -1297,7 +1595,8 @@ fn wire_settings(app: &Rc<App>, ui: &AppWindow) {
             if key.is_empty() {
                 client.set_api_key(None);
                 rt.spawn(async move {
-                    let _ = tokio::task::spawn_blocking(move || db.settings_delete("api_key")).await;
+                    let _ =
+                        tokio::task::spawn_blocking(move || db.settings_delete("api_key")).await;
                 });
                 if let Some(ui) = app.ui.upgrade() {
                     set_status(&ui, "API key cleared.");
@@ -1305,7 +1604,8 @@ fn wire_settings(app: &Rc<App>, ui: &AppWindow) {
             } else {
                 client.set_api_key(Some(key.clone()));
                 rt.spawn(async move {
-                    let _ = tokio::task::spawn_blocking(move || db.settings_set("api_key", &key)).await;
+                    let _ =
+                        tokio::task::spawn_blocking(move || db.settings_set("api_key", &key)).await;
                 });
                 if let Some(ui) = app.ui.upgrade() {
                     set_status(&ui, "API key saved. Loading Explore…");
@@ -1335,7 +1635,9 @@ fn wire_settings(app: &Rc<App>, ui: &AppWindow) {
             let rt = app.rt.clone();
             let stored = region.clone();
             rt.spawn(async move {
-                let _ = tokio::task::spawn_blocking(move || db.settings_set("region_code", &stored)).await;
+                let _ =
+                    tokio::task::spawn_blocking(move || db.settings_set("region_code", &stored))
+                        .await;
             });
             if app.client.has_api_key() {
                 refresh_categories(&app);
@@ -1374,13 +1676,67 @@ fn wire_settings(app: &Rc<App>, ui: &AppWindow) {
 
     {
         let app = Rc::clone(app);
+        ui.on_set_performance_mode(move |index| {
+            let mode = PerformanceMode::ALL
+                .get(index.max(0) as usize)
+                .copied()
+                .unwrap_or_default();
+            *app.mode.borrow_mut() = mode;
+            app.cache
+                .set_max_bytes(mode.budgets().thumbnail_cache_bytes);
+            let db = app.db.clone();
+            let rt = app.rt.clone();
+            let key = mode.key().to_string();
+            rt.spawn(async move {
+                let _ =
+                    tokio::task::spawn_blocking(move || db.settings_set("performance_mode", &key))
+                        .await;
+            });
+            if let Some(ui) = app.ui.upgrade() {
+                set_status(&ui, &format!("Performance mode: {}.", mode.label()));
+            }
+        });
+    }
+
+    {
+        let app = Rc::clone(app);
+        ui.on_set_diagnostics_enabled(move |enabled| {
+            let db = app.db.clone();
+            let rt = app.rt.clone();
+            let stored = if enabled { "1" } else { "0" }.to_string();
+            rt.spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || {
+                    db.settings_set("diagnostics_enabled", &stored)
+                })
+                .await;
+            });
+            if let Some(ui) = app.ui.upgrade() {
+                if enabled {
+                    set_status(&ui, "Diagnostics enabled (low-frequency sampling).");
+                } else {
+                    set_status(&ui, "Diagnostics disabled.");
+                    ui.set_diagnostics_text("Diagnostics are disabled.".into());
+                }
+            }
+            if enabled {
+                start_diagnostics(&app);
+            } else {
+                app.diagnostics_timer.stop();
+            }
+        });
+    }
+
+    {
+        let app = Rc::clone(app);
         ui.on_set_ytdlp_enabled(move |enabled| {
             app.ytdlp.set_enabled(enabled);
             let db = app.db.clone();
             let rt = app.rt.clone();
             let stored = if enabled { "1" } else { "0" }.to_string();
             rt.spawn(async move {
-                let _ = tokio::task::spawn_blocking(move || db.settings_set("ytdlp_enabled", &stored)).await;
+                let _ =
+                    tokio::task::spawn_blocking(move || db.settings_set("ytdlp_enabled", &stored))
+                        .await;
             });
             if let Some(ui) = app.ui.upgrade() {
                 set_status(

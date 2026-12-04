@@ -3,7 +3,8 @@ resolver = "2"
 members = [
     "crates/app",
     "crates/core",
-    "crates/youtube",
+    "crates/discovery",
+    "crates/resolver",
     "crates/playback",
     "crates/platform",
     "crates/storage",
@@ -17,13 +18,23 @@ license = "MIT"
 
 [workspace.dependencies]
 ultratube-core = { path = "crates/core" }
-ultratube-youtube = { path = "crates/youtube" }
+ultratube-discovery = { path = "crates/discovery" }
+ultratube-resolver = { path = "crates/resolver" }
 ultratube-playback = { path = "crates/playback" }
 ultratube-platform = { path = "crates/platform" }
 ultratube-storage = { path = "crates/storage" }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tokio = { version = "1", features = [
+    "rt-multi-thread",
+    "macros",
+    "sync",
+    "time",
+    "process",
+    "io-util",
+    "fs",
+] }
 reqwest = { version = "0.13", default-features = false, features = [
     "json",
+    "query",
     "rustls",
     "http2",
     "system-proxy",

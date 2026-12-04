@@ -5,10 +5,13 @@ use std::sync::mpsc::Sender;
 use ultratube_core::{Error, Result};
 use ultratube_resolver::ResolvedSource;
 
-use super::engine::{decode_label, PlaybackState, PlayerCommand, PlayerEvent};
+use super::engine::{
+    decode_label, stats_label, PlaybackState, PlaybackStats, PlayerCommand, PlayerEvent,
+};
 
 const MPV_FORMAT_STRING: c_int = 1;
 const MPV_FORMAT_FLAG: c_int = 3;
+const MPV_FORMAT_INT64: c_int = 4;
 const MPV_FORMAT_DOUBLE: c_int = 5;
 
 const MPV_EVENT_NONE: c_int = 0;
@@ -26,8 +29,18 @@ unsafe extern "C" {
     fn mpv_initialize(ctx: *mut c_void) -> c_int;
     fn mpv_terminate_destroy(ctx: *mut c_void);
     fn mpv_command(ctx: *mut c_void, args: *const *const c_char) -> c_int;
-    fn mpv_set_property(ctx: *mut c_void, name: *const c_char, format: c_int, data: *mut c_void) -> c_int;
-    fn mpv_observe_property(ctx: *mut c_void, reply_userdata: u64, name: *const c_char, format: c_int) -> c_int;
+    fn mpv_set_property(
+        ctx: *mut c_void,
+        name: *const c_char,
+        format: c_int,
+        data: *mut c_void,
+    ) -> c_int;
+    fn mpv_observe_property(
+        ctx: *mut c_void,
+        reply_userdata: u64,
+        name: *const c_char,
+        format: c_int,
+    ) -> c_int;
     fn mpv_wait_event(ctx: *mut c_void, timeout: c_double) -> *mut MpvEvent;
     fn mpv_error_string(code: c_int) -> *const c_char;
     fn mpv_free(data: *mut c_void);
@@ -54,6 +67,11 @@ struct MpvEventEndFile {
     error: c_int,
 }
 
+#[derive(Clone, Copy)]
+struct MpvCtx(*mut c_void);
+
+unsafe impl Send for MpvCtx {}
+
 pub struct MpvEngine {
     ctx: *mut c_void,
     event_thread: Option<std::thread::JoinHandle<()>>,
@@ -64,7 +82,10 @@ unsafe impl Send for MpvEngine {}
 fn mpv_result(code: c_int) -> Result<()> {
     if code < 0 {
         let msg = unsafe { CStr::from_ptr(mpv_error_string(code)) };
-        return Err(Error::Playback(format!("libmpv: {}", msg.to_string_lossy())));
+        return Err(Error::Playback(format!(
+            "libmpv: {}",
+            msg.to_string_lossy()
+        )));
     }
     Ok(())
 }
@@ -75,7 +96,10 @@ impl MpvEngine {
         if ctx.is_null() {
             return Err(Error::Playback("libmpv: context creation failed".into()));
         }
-        let engine = MpvEngine { ctx, event_thread: None };
+        let engine = MpvEngine {
+            ctx,
+            event_thread: None,
+        };
         engine.set_option_string("terminal", "no")?;
         engine.set_option_string("msg-level", "all=no")?;
         engine.set_option_string("ytdl", "no")?;
@@ -89,15 +113,29 @@ impl MpvEngine {
         engine.observe("duration", MPV_FORMAT_DOUBLE)?;
         engine.observe("pause", MPV_FORMAT_FLAG)?;
         engine.observe("hwdec-current", MPV_FORMAT_STRING)?;
+        engine.observe("video-codec", MPV_FORMAT_STRING)?;
+        engine.observe("video-params/w", MPV_FORMAT_INT64)?;
+        engine.observe("video-params/h", MPV_FORMAT_INT64)?;
+        engine.observe("estimated-vf-fps", MPV_FORMAT_DOUBLE)?;
+        engine.observe("frame-drop-count", MPV_FORMAT_INT64)?;
         let event_thread = engine.spawn_event_thread(events)?;
-        Ok(MpvEngine { ctx, event_thread: Some(event_thread) })
+        Ok(MpvEngine {
+            ctx,
+            event_thread: Some(event_thread),
+        })
     }
 
-    fn spawn_event_thread(&self, events: Sender<PlayerEvent>) -> Result<std::thread::JoinHandle<()>> {
-        let ctx = self.ctx;
+    fn spawn_event_thread(
+        &self,
+        events: Sender<PlayerEvent>,
+    ) -> Result<std::thread::JoinHandle<()>> {
+        let ctx = MpvCtx(self.ctx);
         std::thread::Builder::new()
             .name("ultratube-mpv-events".into())
-            .spawn(move || event_loop(ctx, events))
+            .spawn(move || {
+                let MpvCtx(ctx) = ctx;
+                event_loop(ctx, events)
+            })
             .map_err(|e| Error::Playback(e.to_string()))
     }
 
@@ -109,7 +147,14 @@ impl MpvEngine {
     fn set_option_string(&self, name: &str, value: &str) -> Result<()> {
         let cname = CString::new(name).map_err(|e| Error::Playback(e.to_string()))?;
         let cvalue = CString::new(value).map_err(|e| Error::Playback(e.to_string()))?;
-        mpv_result(unsafe { mpv_set_property(self.ctx, cname.as_ptr(), MPV_FORMAT_STRING, cvalue.as_ptr() as *mut c_void) })
+        mpv_result(unsafe {
+            mpv_set_property(
+                self.ctx,
+                cname.as_ptr(),
+                MPV_FORMAT_STRING,
+                cvalue.as_ptr() as *mut c_void,
+            )
+        })
     }
 
     fn set_property_string(&self, name: &str, value: &str) -> Result<()> {
@@ -119,13 +164,27 @@ impl MpvEngine {
     fn set_property_flag(&self, name: &str, value: bool) -> Result<()> {
         let cname = CString::new(name).map_err(|e| Error::Playback(e.to_string()))?;
         let mut value: c_int = value as c_int;
-        mpv_result(unsafe { mpv_set_property(self.ctx, cname.as_ptr(), MPV_FORMAT_FLAG, &mut value as *mut c_int as *mut c_void) })
+        mpv_result(unsafe {
+            mpv_set_property(
+                self.ctx,
+                cname.as_ptr(),
+                MPV_FORMAT_FLAG,
+                &mut value as *mut c_int as *mut c_void,
+            )
+        })
     }
 
     fn set_property_double(&self, name: &str, value: f64) -> Result<()> {
         let cname = CString::new(name).map_err(|e| Error::Playback(e.to_string()))?;
         let mut value = value;
-        mpv_result(unsafe { mpv_set_property(self.ctx, cname.as_ptr(), MPV_FORMAT_DOUBLE, &mut value as *mut f64 as *mut c_void) })
+        mpv_result(unsafe {
+            mpv_set_property(
+                self.ctx,
+                cname.as_ptr(),
+                MPV_FORMAT_DOUBLE,
+                &mut value as *mut f64 as *mut c_void,
+            )
+        })
     }
 
     fn command(&self, args: &[&str]) -> Result<()> {
@@ -133,13 +192,16 @@ impl MpvEngine {
         for arg in args {
             cargs.push(CString::new(*arg).map_err(|e| Error::Playback(e.to_string()))?);
         }
-        cargs.push(std::ptr::null().cast::<c_char>().unwrap());
-        mpv_result(unsafe { mpv_command(self.ctx, cargs.as_ptr()) })
+        let mut arg_ptrs: Vec<*const c_char> = cargs.iter().map(|arg| arg.as_ptr()).collect();
+        arg_ptrs.push(std::ptr::null());
+        mpv_result(unsafe { mpv_command(self.ctx, arg_ptrs.as_ptr()) })
     }
 
     pub fn load(&mut self, source: &ResolvedSource) -> Result<()> {
         if source.video_url.is_empty() {
-            return Err(Error::InvalidInput("resolved source has no playable url".into()));
+            return Err(Error::InvalidInput(
+                "resolved source has no playable url".into(),
+            ));
         }
         self.set_property_string("audio-file", "")?;
         if let Some(audio) = &source.audio_url {
@@ -164,7 +226,9 @@ impl MpvEngine {
             }
             PlayerCommand::SetVolume(volume) => {
                 if !(0.0..=1.0).contains(volume) {
-                    return Err(Error::InvalidInput(format!("volume out of range: {volume}")));
+                    return Err(Error::InvalidInput(format!(
+                        "volume out of range: {volume}"
+                    )));
                 }
                 self.set_property_double("volume", *volume as f64 * 100.0)
             }
@@ -174,6 +238,7 @@ impl MpvEngine {
 }
 
 fn event_loop(ctx: *mut c_void, events: Sender<PlayerEvent>) {
+    let mut stats = PlaybackStats::default();
     loop {
         let event = unsafe { mpv_wait_event(ctx, 0.5) };
         if event.is_null() {
@@ -184,12 +249,18 @@ fn event_loop(ctx: *mut c_void, events: Sender<PlayerEvent>) {
             MPV_EVENT_SHUTDOWN => break,
             MPV_EVENT_NONE => {}
             MPV_EVENT_FILE_LOADED => {
-                if events.send(PlayerEvent::StateChanged(PlaybackState::Buffering)).is_err() {
+                if events
+                    .send(PlayerEvent::StateChanged(PlaybackState::Buffering))
+                    .is_err()
+                {
                     break;
                 }
             }
             MPV_EVENT_PLAYBACK_RESTART => {
-                if events.send(PlayerEvent::StateChanged(PlaybackState::Playing)).is_err() {
+                if events
+                    .send(PlayerEvent::StateChanged(PlaybackState::Playing))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -201,7 +272,9 @@ fn event_loop(ctx: *mut c_void, events: Sender<PlayerEvent>) {
                     ((*data).reason, (*data).error)
                 };
                 let state = if reason == MPV_END_FILE_REASON_ERROR && error < 0 {
-                    let msg = CStr::from_ptr(mpv_error_string(error)).to_string_lossy().to_string();
+                    let msg = CStr::from_ptr(mpv_error_string(error))
+                        .to_string_lossy()
+                        .to_string();
                     PlaybackState::Failed(msg)
                 } else {
                     PlaybackState::Ended
@@ -242,6 +315,31 @@ fn event_loop(ctx: *mut c_void, events: Sender<PlayerEvent>) {
                         mpv_free(raw as *mut c_void);
                         PlayerEvent::DecodeChanged(decode_label(&value))
                     }
+                    ("video-codec", MPV_FORMAT_STRING) => {
+                        let raw = (*prop).data as *mut c_char;
+                        if raw.is_null() {
+                            continue;
+                        }
+                        stats.codec = CStr::from_ptr(raw).to_string_lossy().to_string();
+                        mpv_free(raw as *mut c_void);
+                        PlayerEvent::StatsChanged(stats.clone())
+                    }
+                    ("video-params/w", MPV_FORMAT_INT64) => {
+                        stats.width = *((*prop).data as *mut i64);
+                        PlayerEvent::StatsChanged(stats.clone())
+                    }
+                    ("video-params/h", MPV_FORMAT_INT64) => {
+                        stats.height = *((*prop).data as *mut i64);
+                        PlayerEvent::StatsChanged(stats.clone())
+                    }
+                    ("estimated-vf-fps", MPV_FORMAT_DOUBLE) => {
+                        stats.fps = *((*prop).data as *mut f64);
+                        PlayerEvent::StatsChanged(stats.clone())
+                    }
+                    ("frame-drop-count", MPV_FORMAT_INT64) => {
+                        stats.dropped = *((*prop).data as *mut i64);
+                        PlayerEvent::StatsChanged(stats.clone())
+                    }
                     _ => continue,
                 };
                 if events.send(event).is_err() {
@@ -255,4 +353,8 @@ fn event_loop(ctx: *mut c_void, events: Sender<PlayerEvent>) {
 
 pub fn shutdown_hint() -> &'static str {
     "libmpv resources are released on Drop via mpv_terminate_destroy"
+}
+
+pub fn stats_hint() -> &'static str {
+    stats_label(&PlaybackStats::default())
 }

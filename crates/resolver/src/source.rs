@@ -34,7 +34,10 @@ pub struct ResolvedSource {
 
 impl ResolvedSource {
     pub fn direct(url: impl Into<String>) -> Self {
-        Self { video_url: url.into(), ..Default::default() }
+        Self {
+            video_url: url.into(),
+            ..Default::default()
+        }
     }
 }
 
@@ -60,8 +63,12 @@ impl ResolveFailureKind {
     pub fn user_message(self) -> &'static str {
         match self {
             Self::Private => "This video is private and cannot be played.",
-            Self::AgeRestricted => "This video is age-restricted; playback is not supported without an account.",
-            Self::DrmProtected => "This video is DRM-protected and cannot be played. DRM is never bypassed.",
+            Self::AgeRestricted => {
+                "This video is age-restricted; playback is not supported without an account."
+            }
+            Self::DrmProtected => {
+                "This video is DRM-protected and cannot be played. DRM is never bypassed."
+            }
             Self::GeoBlocked => "This video is not available in the current region.",
             Self::Unavailable => "This video is unavailable (removed or restricted).",
             Self::Network => "A network error occurred while resolving the source.",
@@ -82,13 +89,16 @@ pub enum ResolveError {
     #[error("resolution timed out")]
     Timeout,
     #[error("{kind}: {message}")]
-    Failed { kind: ResolveFailureKind, message: String },
+    Failed {
+        kind: ResolveFailureKind,
+        message: String,
+    },
     #[error("invalid input: {0}")]
     InvalidInput(String),
 }
 
-use ultratube_core::errors::Error;
 use thiserror::Error;
+use ultratube_core::errors::Error;
 
 impl From<ResolveError> for Error {
     fn from(e: ResolveError) -> Self {
@@ -121,15 +131,14 @@ impl AuthorizedUrlRules {
         if rest.is_empty() {
             return Err(ResolveError::InvalidInput("url has no host".into()));
         }
-        let authority = rest
-            .split(['/', '?', '#'])
-            .next()
-            .unwrap_or_default();
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
         if authority.is_empty() {
             return Err(ResolveError::InvalidInput("url has no host".into()));
         }
         if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(ResolveError::InvalidInput("url contains control characters".into()));
+            return Err(ResolveError::InvalidInput(
+                "url contains control characters".into(),
+            ));
         }
         Ok(())
     }
@@ -145,7 +154,10 @@ mod tests {
         let rendered = format!("{src:?}");
         assert!(!rendered.contains("token=secret"));
         assert!(rendered.starts_with("AuthorizedUrl(https://…"));
-        assert!(!format!("{:?}", MediaSource::YouTubeVideoId("dQw4w9WgXcQ".into())).contains("watch?v="));
+        assert!(
+            !format!("{:?}", MediaSource::YouTubeVideoId("dQw4w9WgXcQ".into()))
+                .contains("watch?v=")
+        );
     }
 
     #[test]

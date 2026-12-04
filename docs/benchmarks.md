@@ -1,7 +1,13 @@
 # Benchmarks
 
 Methodology and measured results for the performance budgets in
-`docs/implement_v1.0.md` section 7.
+`docs/implement_v1.0.md` section 7 and the competitive benchmark system in
+`docs/competitive_design_v1.0.md` section 10.
+
+The full controlled methodology (scenarios S1–S10, competitors, metric list,
+output format) lives in `benches/methodology.md`; result files belong in
+`benches/<platform>/` and stay empty until real measurement sessions run on
+target hardware.
 
 ## Rules
 
@@ -11,22 +17,12 @@ Methodology and measured results for the performance budgets in
    app-only RSS/working set, and GPU/media buffers where measurable.
 3. Separate network/stream-resolution latency from UI startup and playback
    initialization.
-4. Compare against Chrome/Edge on identical hardware, video, resolution,
-   codec, duration, and network conditions.
+4. Compare against Chrome/Edge and the native competitors listed in the
+   competitive design on identical hardware, video, resolution, codec,
+   duration, and network conditions.
 5. Report median and worst observed values.
-
-## Scenarios
-
-| ID | Scenario |
-|---|---|
-| S1 | Cold start to interactive UI (no API key configured) |
-| S2 | Cold start with Explore prefetch disabled (idle UI) |
-| S3 | Search with fixed result count (25) after debounce |
-| S4 | Explore page scrolled through 100 items |
-| S5 | 1080p local file playback, 30 minutes |
-| S6 | 4K local file playback, 10 minutes (if display/codec permit) |
-| S7 | 20 consecutive video switches, then shutdown |
-| S8 | Shutdown cleanup (process tree exits, RAM returns to system baseline) |
+6. Never display estimated metrics as measured values in the UI; diagnostics
+   that cannot be measured on a platform are labeled unavailable.
 
 ## Environment
 
@@ -51,3 +47,21 @@ spec's measurement rules, no performance claims are made.
   `panic = "abort"`, `strip = true`) is the spec-mandated baseline. Any change
   to these knobs must come with before/after numbers from S1/S3/S5 on the same
   machine; the knobs are not tuned by intuition.
+
+## Recommendation latency (personalization spec targets)
+
+The personalization spec sets targets of < 50 ms baseline / < 20 ms stretch
+for on-demand ranking (excluding external retrieval) and < 100 ms / < 50 ms
+for the UI update. The ranker is pure CPU over a bounded candidate pool
+(~50 items) measured only in a real session; no values are claimed before
+then. Ranking runs on `spawn_blocking`, never on the UI thread.
+
+## Adaptive performance policy
+
+Per the competitive design's implementation rule, the Adaptive Performance
+Engine is NOT implemented ahead of baselines. What exists today is a set of
+static resource budgets selected by the user-facing performance mode
+(Performance / Balanced / Ultra Eco, see `crates/core/src/config.rs`), applied
+to thumbnail prefetch concurrency and the bounded thumbnail cache. Adaptive
+policies are added only when benchmark sessions demonstrate benefits
+(competitive design Phase 6).

@@ -1,21 +1,23 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::RwLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::Deserialize;
 use tokio::io::AsyncReadExt;
 use ultratube_core::models::validate_video_id;
 
-use crate::source::{CancelRx, MediaSource, ResolvedSource, ResolveError, ResolveFailureKind, SourceResolver};
+use crate::source::{
+    CancelRx, MediaSource, ResolveError, ResolveFailureKind, ResolvedSource, SourceResolver,
+};
 
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(20);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_STDOUT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_STDERR_BYTES: usize = 64 * 1024;
-const FORMAT_SELECTOR: &str = "bestvideo*+bestaudio/best";
+const FORMAT_SELECTOR: &str = "bv*[vcodec^=avc1][height<=2160]+ba/bv*[vcodec^=h264][height<=2160]+ba/bv*[vcodec^=vp9][height<=2160]+ba/bv*[height<=2160]+ba/bv*+ba/b";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ProbeState {
@@ -40,7 +42,9 @@ impl YtDlpResolver {
     pub fn new() -> Self {
         let program = std::env::var("ULTRATUBE_YTDLP_BIN")
             .ok()
-            .filter(|p| !p.trim().is_empty() && !p.chars().any(|c| c.is_whitespace() || c.is_control()))
+            .filter(|p| {
+                !p.trim().is_empty() && !p.chars().any(|c| c.is_whitespace() || c.is_control())
+            })
             .unwrap_or_else(|| "yt-dlp".to_string());
         Self {
             enabled: AtomicBool::new(true),
@@ -94,7 +98,9 @@ impl YtDlpResolver {
 
     fn watch_url(video_id: &str) -> std::result::Result<String, ResolveError> {
         if !validate_video_id(video_id) {
-            return Err(ResolveError::InvalidInput(format!("invalid video id: {video_id:?}")));
+            return Err(ResolveError::InvalidInput(format!(
+                "invalid video id: {video_id:?}"
+            )));
         }
         Ok(format!("https://www.youtube.com/watch?v={video_id}"))
     }
@@ -179,10 +185,13 @@ impl SourceResolver for YtDlpResolver {
         &self,
         source: MediaSource,
         cancel: CancelRx,
-    ) -> Pin<Box<dyn Future<Output = std::result::Result<ResolvedSource, ResolveError>> + Send + '_>> {
+    ) -> Pin<Box<dyn Future<Output = std::result::Result<ResolvedSource, ResolveError>> + Send + '_>>
+    {
         Box::pin(async move {
             let MediaSource::YouTubeVideoId(video_id) = source else {
-                return Err(ResolveError::Unsupported("yt-dlp resolver handles youtube ids only"));
+                return Err(ResolveError::Unsupported(
+                    "yt-dlp resolver handles youtube ids only",
+                ));
             };
             let watch_url = Self::watch_url(&video_id)?;
             if !self.enabled() {
@@ -226,7 +235,7 @@ fn classify_failure(code: Option<i32>, stderr: &str) -> ResolveError {
         ResolveFailureKind::AgeRestricted
     } else if needle.contains("drm") {
         ResolveFailureKind::DrmProtected
-    } else if needle.contains("not available in your country") || needle.contains("geo") {
+    } else if needle.contains("available in your country") || needle.contains("geo") {
         ResolveFailureKind::GeoBlocked
     } else if needle.contains("video unavailable") {
         ResolveFailureKind::Unavailable
@@ -241,7 +250,10 @@ fn classify_failure(code: Option<i32>, stderr: &str) -> ResolveError {
         .chars()
         .take(200)
         .collect::<String>();
-    ResolveError::Failed { kind, message: format!("exit code {code:?}: {message}") }
+    ResolveError::Failed {
+        kind,
+        message: format!("exit code {code:?}: {message}"),
+    }
 }
 
 async fn read_bounded<R: tokio::io::AsyncRead + Unpin + Send + 'static>(
@@ -284,8 +296,10 @@ struct YtDlpFormat {
 }
 
 fn parse_info(stdout: &[u8]) -> std::result::Result<ResolvedSource, ResolveError> {
-    let info: YtDlpInfo = serde_json::from_slice(stdout)
-        .map_err(|e| ResolveError::Failed { kind: ResolveFailureKind::Parse, message: e.to_string() })?;
+    let info: YtDlpInfo = serde_json::from_slice(stdout).map_err(|e| ResolveError::Failed {
+        kind: ResolveFailureKind::Parse,
+        message: e.to_string(),
+    })?;
     let mut source = ResolvedSource::default();
     if info.requested_formats.is_empty() {
         source.video_url = info.url.ok_or(ResolveError::Failed {
@@ -297,8 +311,16 @@ fn parse_info(stdout: &[u8]) -> std::result::Result<ResolvedSource, ResolveError
     let mut audio: Option<String> = None;
     for format in &info.requested_formats {
         let Some(url) = &format.url else { continue };
-        let video_track = format.vcodec.as_deref().map(|v| v != "none").unwrap_or(false);
-        let audio_track = format.acodec.as_deref().map(|a| a != "none").unwrap_or(false);
+        let video_track = format
+            .vcodec
+            .as_deref()
+            .map(|v| v != "none")
+            .unwrap_or(false);
+        let audio_track = format
+            .acodec
+            .as_deref()
+            .map(|a| a != "none")
+            .unwrap_or(false);
         if video_track && source.video_url.is_empty() {
             source.video_url = url.clone();
         } else if audio_track && !video_track {
@@ -325,9 +347,11 @@ mod tests {
 
     #[test]
     fn watch_url_validates_ids() {
-        assert!(YtDlpResolver::watch_url("dQw4w9WgXcQ")
-            .expect("valid")
-            .ends_with("watch?v=dQw4w9WgXcQ"));
+        assert!(
+            YtDlpResolver::watch_url("dQw4w9WgXcQ")
+                .expect("valid")
+                .ends_with("watch?v=dQw4w9WgXcQ")
+        );
         assert!(YtDlpResolver::watch_url("../etc/passwd").is_err());
         assert!(YtDlpResolver::watch_url("").is_err());
     }
@@ -351,22 +375,34 @@ mod tests {
         }"#;
         let resolved = parse_info(json).expect("parse");
         assert_eq!(resolved.video_url, "https://media.example.com/video.m3u8");
-        assert_eq!(resolved.audio_url.as_deref(), Some("https://media.example.com/audio.m3u8"));
+        assert_eq!(
+            resolved.audio_url.as_deref(),
+            Some("https://media.example.com/audio.m3u8")
+        );
     }
 
     #[test]
     fn parse_failure_when_no_url() {
         let err = parse_info(br#"{"_type":"video"}"#).err().expect("err");
-        assert!(matches!(err, ResolveError::Failed { kind: ResolveFailureKind::Parse, .. }));
+        assert!(matches!(
+            err,
+            ResolveError::Failed {
+                kind: ResolveFailureKind::Parse,
+                ..
+            }
+        ));
     }
 
     #[test]
     fn classifies_failures_from_stderr() {
-        match classify_failure(Some(1), "ERROR: [youtube] abc: Private video. Sign in if you have been granted access") {
+        match classify_failure(
+            Some(1),
+            "ERROR: [youtube] abc: Private video. Sign in if you have been granted access",
+        ) {
             ResolveError::Failed { kind, .. } => assert_eq!(kind, ResolveFailureKind::Private),
             other => panic!("unexpected {other:?}"),
         }
-        match classify_failure(Some(1), "ERROR: [youtube] abc: This video is unavailable") {
+        match classify_failure(Some(1), "ERROR: [youtube] abc: Video unavailable") {
             ResolveError::Failed { kind, .. } => assert_eq!(kind, ResolveFailureKind::Unavailable),
             other => panic!("unexpected {other:?}"),
         }
@@ -374,7 +410,10 @@ mod tests {
             ResolveError::Failed { kind, .. } => assert_eq!(kind, ResolveFailureKind::DrmProtected),
             other => panic!("unexpected {other:?}"),
         }
-        match classify_failure(Some(1), "ERROR: [youtube] abc: The uploader has not made this video available in your country") {
+        match classify_failure(
+            Some(1),
+            "ERROR: [youtube] abc: The uploader has not made this video available in your country",
+        ) {
             ResolveError::Failed { kind, .. } => assert_eq!(kind, ResolveFailureKind::GeoBlocked),
             other => panic!("unexpected {other:?}"),
         }
@@ -382,7 +421,7 @@ mod tests {
 
     #[test]
     fn resolver_defaults() {
-        std::env::remove_var("ULTRATUBE_YTDLP_BIN");
+        unsafe { std::env::remove_var("ULTRATUBE_YTDLP_BIN") };
         let resolver = YtDlpResolver::new();
         assert_eq!(resolver.name(), "yt-dlp");
         assert_eq!(resolver.program(), "yt-dlp");
@@ -394,8 +433,18 @@ mod tests {
     }
 
     #[test]
+    fn format_selector_prefers_hardware_decodable_codecs() {
+        assert!(FORMAT_SELECTOR.starts_with("bv*[vcodec^=avc1]"), "H.264 must be preferred first");
+        assert!(FORMAT_SELECTOR.contains("bv*[vcodec^=vp9]"), "VP9 must be the second choice");
+        assert!(FORMAT_SELECTOR.contains("height<=2160"), "4K streams must stay selectable");
+        assert!(FORMAT_SELECTOR.ends_with("bv*+ba/b"), "a final catch-all must remain for odd sources");
+    }
+
+    #[test]
     fn read_bounded_stops_at_limit() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         rt.block_on(async {
             let reader: &[u8] = &[0u8; 128 * 1024][..];
             let err = read_bounded(reader, 1024).await.err().expect("err");
@@ -405,7 +454,9 @@ mod tests {
 
     #[test]
     fn missing_probe_returns_typed_error() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         rt.block_on(async {
             let mut resolver = YtDlpResolver::new();
             resolver.probe = RwLock::new(ProbeState::Missing);

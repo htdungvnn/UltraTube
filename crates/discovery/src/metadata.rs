@@ -1,5 +1,5 @@
-use ultratube_core::models::{Channel, Video};
 use ultratube_core::Result;
+use ultratube_core::models::{Channel, Video};
 
 use crate::client::Client;
 use crate::search::VideoItemResponse;
@@ -9,7 +9,10 @@ pub async fn video(client: &Client, id: &str) -> Result<Video> {
     items
         .into_iter()
         .next()
-        .ok_or_else(|| ultratube_core::Error::YouTubeApi { status: 404, message: "video not found".into() })
+        .ok_or_else(|| ultratube_core::Error::YouTubeApi {
+            status: 404,
+            message: "video not found".into(),
+        })
 }
 
 pub async fn channel(client: &Client, id: &str) -> Result<Channel> {
@@ -30,7 +33,10 @@ pub async fn channel(client: &Client, id: &str) -> Result<Channel> {
                 subscriber_count: c.statistics.subscriber_count.and_then(|v| v.parse().ok()),
             }
         })
-        .ok_or_else(|| ultratube_core::Error::YouTubeApi { status: 404, message: "channel not found".into() })
+        .ok_or_else(|| ultratube_core::Error::YouTubeApi {
+            status: 404,
+            message: "channel not found".into(),
+        })
 }
 
 pub(crate) async fn videos_details(client: &Client, ids: &[String]) -> Result<Vec<Video>> {

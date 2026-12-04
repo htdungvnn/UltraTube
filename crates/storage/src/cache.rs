@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use ultratube_core::Result;
@@ -19,7 +20,7 @@ struct State {
 
 pub struct BoundedDiskCache {
     dir: PathBuf,
-    max_bytes: u64,
+    max_bytes: AtomicU64,
     state: Mutex<State>,
 }
 
@@ -34,7 +35,7 @@ impl BoundedDiskCache {
         load_existing(&dir, &mut state, max_bytes);
         Ok(Self {
             dir,
-            max_bytes,
+            max_bytes: AtomicU64::new(max_bytes),
             state: Mutex::new(state),
         })
     }
@@ -44,7 +45,19 @@ impl BoundedDiskCache {
     }
 
     pub fn max_bytes(&self) -> u64 {
-        self.max_bytes
+        self.max_bytes.load(Ordering::Relaxed)
+    }
+
+    pub fn set_max_bytes(&self, max_bytes: u64) {
+        self.max_bytes.store(max_bytes, Ordering::Relaxed);
+        if let Ok(mut guard) = self.state.lock() {
+            let state = &mut *guard;
+            evict(state, max_bytes);
+        }
+    }
+
+    fn current_max(&self) -> u64 {
+        self.max_bytes.load(Ordering::Relaxed)
     }
 
     pub fn total_bytes(&self) -> u64 {
@@ -74,7 +87,7 @@ impl BoundedDiskCache {
     }
 
     pub fn put(&self, key: &str, bytes: &[u8]) -> Result<Option<PathBuf>> {
-        if bytes.is_empty() || bytes.len() as u64 > self.max_bytes {
+        if bytes.is_empty() || bytes.len() as u64 > self.current_max() {
             return Ok(None);
         }
         let path = self.dir.join(format!("{}.jpg", key));
@@ -104,7 +117,7 @@ impl BoundedDiskCache {
             },
         );
         state.total += bytes.len() as u64;
-        evict(state, self.max_bytes);
+        evict(state, self.current_max());
         Ok(Some(path))
     }
 
@@ -242,8 +255,27 @@ mod tests {
         let _ = std::fs::metadata(&p1).expect("meta");
         cache.put(&k3, &[0u8; 40]).expect("put 3");
         assert!(cache.total_bytes() <= 100);
-        assert!(cache.get(&k1).is_none(), "oldest entry must be evicted");
+        assert!(
+            cache.get(&k2).is_none(),
+            "least-recently-used entry (k2, not the just-accessed k1) must be evicted"
+        );
+        assert!(cache.get(&k1).is_some(), "recently accessed entry must survive");
         assert!(cache.get(&k3).is_some(), "newest entry must survive");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn budget_shrink_applies_live() {
+        let dir = tmpdir("shrink");
+        let cache = BoundedDiskCache::open(dir.clone(), 4096).expect("open");
+        let k1 = cache_key("shrink-1");
+        let k2 = cache_key("shrink-2");
+        cache.put(&k1, &[0u8; 40]).expect("put 1");
+        cache.put(&k2, &[0u8; 40]).expect("put 2");
+        assert_eq!(cache.total_bytes(), 80);
+        cache.set_max_bytes(60);
+        assert!(cache.total_bytes() <= 60, "cache must evict down to the new budget");
+        assert_eq!(cache.max_bytes(), 60);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -1,4 +1,4 @@
-import { Button, CheckBox, LineEdit } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit } from "std-widgets.slint";
 import { Theme } from "../common.slint";
 
 export component SettingsPage inherits Rectangle {
@@ -9,10 +9,27 @@ export component SettingsPage inherits Rectangle {
     in property <string> playback-status-text;
     in property <string> ytdlp-status-text;
     in-out property <bool> ytdlp-enabled;
+    in-out property <int> performance-mode-index;
+    in-out property <bool> diagnostics-enabled;
+    in property <string> diagnostics-text;
+    in-out property <bool> personalization-enabled;
+    in-out property <bool> history-enabled;
+    in-out property <bool> search-history-enabled;
+    in-out property <bool> sponsorblock-enabled;
+    in-out property <int> sponsorblock-mode-index;
     callback save-api-key(string);
     callback save-region(string);
     callback clear-cache();
     callback set-ytdlp-enabled(bool);
+    callback set-performance-mode(int);
+    callback set-diagnostics-enabled(bool);
+    callback set-personalization-enabled(bool);
+    callback set-history-enabled(bool);
+    callback set-search-history-enabled(bool);
+    callback set-sponsorblock-enabled(bool);
+    callback set-sponsorblock-mode(int);
+    callback reset-recommendations();
+    callback clear-all-data();
 
     VerticalLayout {
         padding: 16px;
@@ -86,6 +103,110 @@ export component SettingsPage inherits Rectangle {
             font-size: 11px;
             wrap: word-wrap;
             width: 560px;
+        }
+
+        Text {
+            text: "Performance mode (static resource budgets)";
+            color: Theme.text-dim;
+            font-size: 12px;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            ComboBox {
+                width: 180px;
+                model: ["Performance", "Balanced", "Ultra Eco"];
+                current-index <=> root.performance-mode-index;
+                changed current-index => {
+                    root.set-performance-mode(self.current-index);
+                }
+            }
+            Text {
+                text: "Adjusts thumbnail prefetch concurrency and cache budget.";
+                color: Theme.text-dim;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: "Diagnostics (off by default)";
+            color: Theme.text-dim;
+            font-size: 12px;
+        }
+        CheckBox {
+            text: "Show resource diagnostics (low-frequency sampling)";
+            checked <=> root.diagnostics-enabled;
+            toggled => { root.set-diagnostics-enabled(root.diagnostics-enabled); }
+        }
+        Text {
+            text: root.diagnostics-text;
+            color: Theme.text-dim;
+            font-size: 11px;
+            wrap: word-wrap;
+            width: 560px;
+        }
+
+        Text {
+            text: "Personalization (all local, no account)";
+            color: Theme.text-dim;
+            font-size: 12px;
+        }
+        CheckBox {
+            text: "Personalized Explore (For You ranking)";
+            checked <=> root.personalization-enabled;
+            toggled => { root.set-personalization-enabled(root.personalization-enabled); }
+        }
+        CheckBox {
+            text: "Record watch history";
+            checked <=> root.history-enabled;
+            toggled => { root.set-history-enabled(root.history-enabled); }
+        }
+        CheckBox {
+            text: "Record search history";
+            checked <=> root.search-history-enabled;
+            toggled => { root.set-search-history-enabled(root.search-history-enabled); }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Button {
+                text: "Reset recommendations";
+                clicked => { root.reset-recommendations(); }
+            }
+            Button {
+                text: "Clear all local data";
+                clicked => { root.clear-all-data(); }
+            }
+        }
+
+        Text {
+            text: "SponsorBlock (optional, community segments)";
+            color: Theme.text-dim;
+            font-size: 12px;
+        }
+        CheckBox {
+            text: "Fetch SponsorBlock segments for YouTube videos";
+            checked <=> root.sponsorblock-enabled;
+            toggled => { root.set-sponsorblock-enabled(root.sponsorblock-enabled); }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Text {
+                text: "Skip mode:";
+                color: Theme.text-dim;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            ComboBox {
+                width: 150px;
+                model: ["Disabled", "Manual", "Automatic"];
+                current-index <=> root.sponsorblock-mode-index;
+                changed current-index => {
+                    root.set-sponsorblock-mode(self.current-index);
+                }
+            }
         }
 
         Text {

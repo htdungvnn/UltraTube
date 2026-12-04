@@ -43,7 +43,10 @@ pub struct Page<T> {
 }
 
 pub fn validate_video_id(id: &str) -> bool {
-    id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    id.len() == 11
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 pub fn format_duration(secs: u64) -> String {
@@ -59,11 +62,11 @@ pub fn format_duration(secs: u64) -> String {
 
 pub fn format_count(n: u64) -> String {
     if n >= 1_000_000_000 {
-        trim_zero(format!("{:.1}B", n as f64 / 1_000_000_000.0))
+        format!("{}B", trim_zero(format!("{:.1}", n as f64 / 1_000_000_000.0)))
     } else if n >= 1_000_000 {
-        trim_zero(format!("{:.1}M", n as f64 / 1_000_000.0))
+        format!("{}M", trim_zero(format!("{:.1}", n as f64 / 1_000_000.0)))
     } else if n >= 1_000 {
-        trim_zero(format!("{:.1}K", n as f64 / 1_000.0))
+        format!("{}K", trim_zero(format!("{:.1}", n as f64 / 1_000.0)))
     } else {
         n.to_string()
     }

@@ -30,7 +30,7 @@ impl Database {
                     entry.video_id,
                     entry.title,
                     entry.channel_title,
-                    entry.thumbnail_url,
+                    entry.thumbnail_url.clone().unwrap_or_default(),
                     entry.duration_secs.map(|d| d as i64),
                     entry.position_secs,
                     entry.watched_at,
@@ -40,7 +40,11 @@ impl Database {
         })
     }
 
-    pub fn history_list(&self, limit: u32, offset: u32) -> ultratube_core::Result<Vec<HistoryEntry>> {
+    pub fn history_list(
+        &self,
+        limit: u32,
+        offset: u32,
+    ) -> ultratube_core::Result<Vec<HistoryEntry>> {
         self.with_conn(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT video_id, title, channel_title, thumbnail_url, duration_secs, position_secs, watched_at
@@ -127,7 +131,8 @@ mod tests {
         older.watched_at = 1_600_000_000;
         db.history_upsert(&older).expect("insert");
 
-        db.history_upsert(&sample("dQw4w9WgXcQ")).expect("upsert dedups");
+        db.history_upsert(&sample("dQw4w9WgXcQ"))
+            .expect("upsert dedups");
 
         let list = db.history_list(10, 0).expect("list");
         assert_eq!(list.len(), 3);

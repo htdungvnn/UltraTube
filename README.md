@@ -1,4 +1,14 @@
-# UltraTube - Engineering Design & Implementation Specification
+# UltraTube
+
+> **Implementation status (2026-12):** this document is the original design
+> specification. The architecture it describes for playback (official YouTube
+> embed in a WebView) was superseded by `docs/implement_v1.0.md`
+> (zero-WebView, native libmpv playback, optional non-official resolver) and
+> extended by `docs/competitive_design_v1.0.md` (performance modes,
+> diagnostics, public benchmark system) and `docs/personalization_v1.0.md`
+> (accountless local personalization, optional SponsorBlock). Read those
+> documents plus `docs/architecture-decisions.md` for the current design;
+> the engineering constraints below remain binding unless superseded.
 
 ## 1. Objective
 

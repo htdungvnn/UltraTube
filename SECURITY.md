@@ -13,28 +13,42 @@ issues for security reports.
 
 ## Security model
 
-UltraTube talks to exactly two remote services:
+UltraTalk-free of WebViews by design. Network contact is limited to:
 
 - `googleapis.com` — YouTube Data API v3, authenticated with a user-supplied
   key stored in the local SQLite database or provided via environment.
-- `youtube-nocookie.com` / `youtube.com` — the official embedded player,
-  rendered inside the platform WebView and served from a loopback-only
-  (`127.0.0.1`) helper server that is started on demand and shut down when
-  playback ends.
+- `i.ytimg.com` and other YouTube thumbnail hosts — public cover images only.
+- Optionally, `www.youtube.com` — reached by the yt-dlp subprocess (if the
+  user installed it and left it enabled) to resolve a playable source, and by
+  libmpv to fetch the resolved media streams. The application itself never
+  opens sockets to YouTube for playback.
 
 Hardening rules enforced in code:
 
-- Video IDs and origins are validated before use (`validate_video_id`,
-  origin allowlist in `build_embed_url`).
-- The loopback player page ships a strict CSP (`default-src 'none'`,
-  frame-src restricted to the official player domains, no script/IMG/connect).
-- The embed helper binds to loopback only and answers only
-  `GET /player/<11-char video id>`.
+- There is no WebView, iframe, or browser engine anywhere in the dependency
+  tree or runtime; playback is libmpv only.
+- Video IDs are validated (`validate_video_id`); direct URLs are restricted
+  to the `https://` scheme; local playback is restricted to user-provided
+  paths.
+- The optional yt-dlp resolver runs a fixed argument array (never a shell),
+  with a 20 s timeout, bounded stdout (8 MB) / stderr (64 KB) reads, and
+  `kill_on_drop` so cancellation and timeouts terminate the subprocess.
+- Resolved stream URLs are held in memory only: never persisted to history,
+  favorites, or settings, never logged, never shown in the UI.
 - API keys are never logged; HTTP error messages are scrubbed of URLs so the
   key in the query string cannot leak into logs.
-- Only `https://` thumbnail URLs are downloaded, into a bounded on-disk cache.
-- WebView navigation is restricted to the official player origin by the
-  platform adapters (macOS/Windows builds).
+- Only `https://` thumbnail URLs are downloaded, into a bounded on-disk cache
+  the user can clear from Settings.
+- `cargo audit` runs in CI against the dependency tree.
+
+## Local data
+
+Everything the app persists is local SQLite in the user's data directory plus
+the bounded thumbnail cache: watch history (with position and completion
+rate), favorites, search history, recommendation feedback, topic/channel
+preference weights, and settings. No resolved stream URLs, cookies, or auth
+tokens are ever persisted. "Clear all local data" in Settings removes all of
+it. There is no telemetry.
 
 ## Out of scope
 

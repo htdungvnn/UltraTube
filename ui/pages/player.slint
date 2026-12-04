@@ -7,6 +7,7 @@ export component PlayerPage inherits Rectangle {
     in property <string> channel;
     in property <string> state-text;
     in property <string> decode-text;
+    in property <string> stats-text;
     in property <bool> playing;
     in property <bool> favorite;
     in property <float> position;
@@ -16,6 +17,8 @@ export component PlayerPage inherits Rectangle {
     in property <string> duration-text;
     in-out property <string> open-path;
     in-out property <string> open-url;
+    in property <bool> skip-available;
+    in property <string> skip-label;
     callback play-pause();
     callback seek(float);
     callback volume-changed(float);
@@ -24,6 +27,7 @@ export component PlayerPage inherits Rectangle {
     callback toggle-favorite();
     callback open-local-file();
     callback open-authorized-url();
+    callback skip-segment();
 
     public function focus-player() {
         keys.focus();
@@ -132,6 +136,23 @@ export component PlayerPage inherits Rectangle {
                 font-size: 10px;
                 x: 10px;
                 y: parent.height - self.height - 8px;
+            }
+            Text {
+                text: root.stats-text;
+                color: #555555;
+                font-size: 10px;
+                x: 10px;
+                y: parent.height - self.height - 22px;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            padding-bottom: 6px;
+            Button {
+                text: "Skip segment";
+                visible: root.skip-available;
+                clicked => { root.skip-segment(); }
             }
         }
 

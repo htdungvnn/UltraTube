@@ -9,10 +9,14 @@ export component HomePage inherits Rectangle {
     in-out property <int> category-index;
     in property <bool> has-more;
     in property <string> region-code;
+    in-out property <int> home-mode-index;
     callback load-more();
     callback open-video(VideoItem);
     callback toggle-favorite(VideoItem);
+    callback not-interested(VideoItem);
+    callback hide-channel(VideoItem);
     callback category-changed(int);
+    callback home-mode-changed(int);
 
     VerticalLayout {
         padding: 16px;
@@ -43,6 +47,15 @@ export component HomePage inherits Rectangle {
                 color: Theme.text-dim;
                 font-size: 12px;
                 vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            ComboBox {
+                width: 170px;
+                model: ["For You", "Trending"];
+                current-index <=> root.home-mode-index;
+                changed current-index => {
+                    root.home-mode-changed(self.current-index);
+                }
             }
         }
 
@@ -77,8 +90,11 @@ export component HomePage inherits Rectangle {
                 for video in root.videos: VideoCard {
                     width: 100%;
                     item: video;
+                    dismissible: true;
                     clicked => { root.open-video(video); }
                     toggle-favorite => { root.toggle-favorite(video); }
+                    not-interested => { root.not-interested(video); }
+                    hide-channel => { root.hide-channel(video); }
                 }
             }
         }

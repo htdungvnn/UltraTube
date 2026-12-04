@@ -23,6 +23,15 @@ export component AppWindow inherits Window {
     in property <string> playback-status-text;
     in property <string> ytdlp-status-text;
     in-out property <bool> ytdlp-enabled: true;
+    in-out property <int> performance-mode-index;
+    in-out property <bool> diagnostics-enabled;
+    in property <string> diagnostics-text;
+    in-out property <bool> personalization-enabled;
+    in-out property <bool> history-enabled;
+    in-out property <bool> search-history-enabled;
+    in-out property <bool> sponsorblock-enabled;
+    in-out property <int> sponsorblock-mode-index;
+    in-out property <int> home-mode-index;
     in property <string> region-code;
 
     in property <[VideoItem]> home-videos;
@@ -44,6 +53,9 @@ export component AppWindow inherits Window {
     in property <string> player-title;
     in property <string> player-channel;
     in property <string> player-decode-text;
+    in property <string> player-stats-text;
+    in property <bool> player-skip-available;
+    in property <string> player-skip-label;
     in property <string> player-state-text;
     in property <bool> player-playing;
     in property <bool> player-favorite;
@@ -79,6 +91,19 @@ export component AppWindow inherits Window {
     callback open-local-file();
     callback open-authorized-url();
     callback set-ytdlp-enabled(bool);
+    callback set-performance-mode(int);
+    callback set-diagnostics-enabled(bool);
+    callback set-personalization-enabled(bool);
+    callback set-history-enabled(bool);
+    callback set-search-history-enabled(bool);
+    callback set-sponsorblock-enabled(bool);
+    callback set-sponsorblock-mode(int);
+    callback reset-recommendations();
+    callback clear-all-data();
+    callback not-interested(VideoItem);
+    callback hide-channel(VideoItem);
+    callback home-mode-changed(int);
+    callback skip-segment();
     callback save-api-key(string);
     callback save-region(string);
     callback clear-cache();
@@ -103,7 +128,11 @@ export component AppWindow inherits Window {
                 load-more => { root.load-more-home(); }
                 open-video(video) => { root.open-video(video); }
                 toggle-favorite(video) => { root.toggle-favorite(video); }
+                not-interested(video) => { root.not-interested(video); }
+                hide-channel(video) => { root.hide-channel(video); }
                 category-changed(index) => { root.category-changed(index); }
+                home-mode-index <=> root.home-mode-index;
+                home-mode-changed(index) => { root.home-mode-changed(index); }
             }
 
             SearchPage {
@@ -124,8 +153,12 @@ export component AppWindow inherits Window {
                 channel: root.player-channel;
                 state-text: root.player-state-text;
                 decode-text: root.player-decode-text;
+                stats-text: root.player-stats-text;
                 open-path <=> root.player-open-path;
                 open-url <=> root.player-open-url;
+                skip-available: root.player-skip-available;
+                skip-label: root.player-skip-label;
+                skip-segment => { root.skip-segment(); }
                 playing: root.player-playing;
                 favorite: root.player-favorite;
                 position: root.player-position;
@@ -171,10 +204,27 @@ export component AppWindow inherits Window {
                 playback-status-text: root.playback-status-text;
                 ytdlp-status-text: root.ytdlp-status-text;
                 ytdlp-enabled <=> root.ytdlp-enabled;
+                performance-mode-index <=> root.performance-mode-index;
+                diagnostics-enabled <=> root.diagnostics-enabled;
+                diagnostics-text: root.diagnostics-text;
                 save-api-key(key) => { root.save-api-key(key); }
                 save-region(region) => { root.save-region(region); }
                 clear-cache => { root.clear-cache(); }
                 set-ytdlp-enabled(enabled) => { root.set-ytdlp-enabled(enabled); }
+                set-performance-mode(index) => { root.set-performance-mode(index); }
+                set-diagnostics-enabled(enabled) => { root.set-diagnostics-enabled(enabled); }
+                personalization-enabled <=> root.personalization-enabled;
+                history-enabled <=> root.history-enabled;
+                search-history-enabled <=> root.search-history-enabled;
+                sponsorblock-enabled <=> root.sponsorblock-enabled;
+                sponsorblock-mode-index <=> root.sponsorblock-mode-index;
+                set-personalization-enabled(enabled) => { root.set-personalization-enabled(enabled); }
+                set-history-enabled(enabled) => { root.set-history-enabled(enabled); }
+                set-search-history-enabled(enabled) => { root.set-search-history-enabled(enabled); }
+                set-sponsorblock-enabled(enabled) => { root.set-sponsorblock-enabled(enabled); }
+                set-sponsorblock-mode(index) => { root.set-sponsorblock-mode(index); }
+                reset-recommendations => { root.reset-recommendations(); }
+                clear-all-data => { root.clear-all-data(); }
             }
         }
     }

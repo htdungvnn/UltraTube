@@ -20,12 +20,22 @@ pub enum PlayerCommand {
     Stop,
 }
 
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PlaybackStats {
+    pub codec: String,
+    pub width: i64,
+    pub height: i64,
+    pub fps: f64,
+    pub dropped: i64,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlayerEvent {
     StateChanged(PlaybackState),
     PositionChanged(f64),
     DurationChanged(f64),
     DecodeChanged(String),
+    StatsChanged(PlaybackStats),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +67,23 @@ pub fn validate_seek_target(position: f64, duration: f64) -> Result<()> {
     Ok(())
 }
 
+pub fn stats_label(stats: &PlaybackStats) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if stats.width > 0 && stats.height > 0 {
+        parts.push(format!("{}x{}", stats.width, stats.height));
+    }
+    if !stats.codec.is_empty() {
+        parts.push(stats.codec.clone());
+    }
+    if stats.fps > 0.0 {
+        parts.push(format!("{:.0} fps", stats.fps));
+    }
+    if stats.dropped > 0 {
+        parts.push(format!("{} dropped", stats.dropped));
+    }
+    parts.join(" · ")
+}
+
 pub fn decode_label(hwdec_current: &str) -> String {
     match hwdec_current {
         "" | "no" => "software (CPU)".to_string(),
@@ -83,6 +110,22 @@ mod tests {
         assert!(validate_seek_target(101.0, 100.0).is_err());
         assert!(validate_seek_target(-1.0, 100.0).is_err());
         assert!(validate_seek_target(f64::NAN, 100.0).is_err());
+    }
+
+    #[test]
+    fn stats_label_combines_available_fields() {
+        let empty = PlaybackStats::default();
+        assert_eq!(stats_label(&empty), "");
+        let full = PlaybackStats {
+            codec: "avc1".into(),
+            width: 3840,
+            height: 2160,
+            fps: 59.94,
+            dropped: 3,
+        };
+        assert_eq!(stats_label(&full), "3840x2160 · avc1 · 60 fps · 3 dropped");
+        let partial = PlaybackStats { codec: "vp9".into(), ..Default::default() };
+        assert_eq!(stats_label(&partial), "vp9");
     }
 
     #[test]

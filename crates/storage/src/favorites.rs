@@ -23,7 +23,7 @@ impl Database {
                     entry.video_id,
                     entry.title,
                     entry.channel_title,
-                    entry.thumbnail_url,
+                    entry.thumbnail_url.clone().unwrap_or_default(),
                     entry.duration_secs.map(|d| d as i64),
                     entry.added_at,
                 ],
@@ -40,11 +40,18 @@ impl Database {
     }
 
     pub fn favorites_toggle(&self, entry: &FavoriteEntry) -> ultratube_core::Result<bool> {
-        let added = self.with_conn(|conn| {
-            let n = conn.execute("SELECT 1 FROM favorites WHERE video_id = ?1", [&entry.video_id])?;
-            Ok(n > 0)
+        let exists = self.with_conn(|conn| {
+            conn.query_row(
+                "SELECT 1 FROM favorites WHERE video_id = ?1",
+                [&entry.video_id],
+                |_| Ok(true),
+            )
+            .or_else(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => Ok(false),
+                other => Err(other),
+            })
         })?;
-        if added {
+        if exists {
             self.favorites_remove(&entry.video_id)?;
             Ok(false)
         } else {
@@ -53,25 +60,26 @@ impl Database {
         }
     }
 
-    pub fn favorites_list(&self, limit: u32, offset: u32) -> ultratube_core::Result<Vec<FavoriteEntry>> {
+    pub fn favorites_list(
+        &self,
+        limit: u32,
+        offset: u32,
+    ) -> ultratube_core::Result<Vec<FavoriteEntry>> {
         self.with_conn(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT video_id, title, channel_title, thumbnail_url, duration_secs, added_at
                  FROM favorites ORDER BY added_at DESC LIMIT ?1 OFFSET ?2",
             )?;
-            let rows = stmt.query_map(
-                rusqlite::params![limit, offset],
-                |row| {
-                    Ok(FavoriteEntry {
-                        video_id: row.get(0)?,
-                        title: row.get(1)?,
-                        channel_title: row.get(2)?,
-                        thumbnail_url: row.get(3)?,
-                        duration_secs: row.get::<_, Option<i64>>(4)?.map(|d| d.max(0) as u64),
-                        added_at: row.get(5)?,
-                    })
-                },
-            )?;
+            let rows = stmt.query_map(rusqlite::params![limit, offset], |row| {
+                Ok(FavoriteEntry {
+                    video_id: row.get(0)?,
+                    title: row.get(1)?,
+                    channel_title: row.get(2)?,
+                    thumbnail_url: row.get(3)?,
+                    duration_secs: row.get::<_, Option<i64>>(4)?.map(|d| d.max(0) as u64),
+                    added_at: row.get(5)?,
+                })
+            })?;
             rows.collect()
         })
     }
@@ -129,9 +137,18 @@ mod tests {
     #[test]
     fn favorites_toggle_roundtrip() {
         let db = Database::open_in_memory().expect("db");
-        assert!(db.favorites_toggle(&sample("dQw4w9WgXcQ")).expect("toggle on"));
-        assert!(!db.favorites_toggle(&sample("dQw4w9WgXcQ")).expect("toggle off"));
-        assert!(db.favorites_toggle(&sample("dQw4w9WgXcQ")).expect("toggle on again"));
+        assert!(
+            db.favorites_toggle(&sample("dQw4w9WgXcQ"))
+                .expect("toggle on")
+        );
+        assert!(
+            !db.favorites_toggle(&sample("dQw4w9WgXcQ"))
+                .expect("toggle off")
+        );
+        assert!(
+            db.favorites_toggle(&sample("dQw4w9WgXcQ"))
+                .expect("toggle on again")
+        );
         let list = db.favorites_list(10, 0).expect("list");
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].title, "Fav dQw4w9WgXcQ");

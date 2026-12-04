@@ -3,9 +3,12 @@ import { Theme, VideoItem } from "../common.slint";
 export component VideoCard inherits Rectangle {
     in property <VideoItem> item;
     in property <bool> removable;
+    in property <bool> dismissible;
     callback clicked;
     callback toggle-favorite;
     callback remove;
+    callback not-interested;
+    callback hide-channel;
 
     height: 78px;
     border-radius: 8px;

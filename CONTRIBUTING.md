@@ -39,9 +39,20 @@ measurements. The following is the status of each platform-specific piece:
 | yt-dlp adapter (optional, non-official) | implemented; availability probe + typed failures tested | same | same |
 | libmpv FFI wrapper (feature `native-playback`) | compiles + links against libmpv-dev; playback not displayed headless | verify on target | verify on target |
 | Native video surface (`wid` embedding) | n/a (headless) | Phase 0 validation pending | Phase 0 validation pending |
+| Local recommendation engine (rule-based, tested) | verified | same | same |
+| Preference profile + feedback (SQLite v2 migrations) | verified | same | same |
+| SponsorBlock client + skip modes | client tested against fixtures; live API unverified | verify on target | verify on target |
 
 If you cannot test a platform, keep CI configured for it, document the
 unverified behavior here, and do not claim it works.
+
+## Privacy rules (non-negotiable)
+
+- Personalization is local-only: no accounts, no telemetry, no cloud
+  recommendation service, no behavioral data leaves the device.
+- Watch-history and search-history recording must respect the user toggles.
+- Any new stored data must be clearable ("Clear all local data") and documented
+  in `docs/compliance.md`.
 
 ## YouTube policy rules (non-negotiable)
 

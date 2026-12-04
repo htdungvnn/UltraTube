@@ -102,3 +102,42 @@ errors), `discovery` (YouTube Data API v3), `resolver` (source resolution),
 pragmatic ("merge tiny crates if complexity exceeds their value") — none of
 these crates is tiny enough to merge without losing the resolver/playback
 seams that matter for testing.
+
+## ADR-007: Performance modes as static budgets (no adaptive engine yet)
+
+**Decision.** The user-facing performance mode selector (Performance /
+Balanced / Ultra Eco) maps to static resource budgets — thumbnail prefetch
+concurrency (8/4/2) and the bounded thumbnail cache cap (512/256/96 MB) —
+applied live to the disk cache and read per request by the thumbnail loader.
+In Ultra Eco, thumbnail downloads are skipped entirely while the player page
+is visible.
+
+**Why.** `docs/competitive_design_v1.0.md` section 7 explicitly forbids
+building complex adaptive behavior before reliable performance baselines
+exist. Static budgets deliver the user-visible resource control without a
+monitoring/policy loop that would itself consume resources and add risk.
+The mode choice is persisted in SQLite and applied on startup.
+
+**Consequences.** No CPU/GPU/battery monitoring is performed, and no battery
+claims are made (competitive design section 8 requires power measurements
+first). The Adaptive Performance Engine (resource monitor, policy controller,
+optimization controller) is deferred to Phase 6 and only after benchmark
+sessions demonstrate benefits.
+
+## ADR-008: Diagnostics are opt-in, event-driven, and honestly labeled
+
+**Decision.** Playback diagnostics (codec, resolution, fps, dropped frames)
+come from libmpv property-change events observed on the existing event thread
+— no polling thread is added. Application RSS is sampled by a 5-second Slint
+timer that runs only while diagnostics are enabled AND the Settings page is
+visible; the timer stops on navigation. Metrics that cannot be measured on the
+current platform are labeled "unavailable" and never estimated.
+
+**Why.** The competitive design requires diagnostics to be disabled by
+default, enabled on demand, low-frequency, and free of playback overhead.
+mpv's own counters are measurements, not estimates.
+
+**Consequences.** RSS uses `/proc/self/status` on Linux (verified on the dev
+host); macOS/Windows RSS adapters return `None` until they are implemented and
+validated on target hardware, and the UI says so. No diagnostic history is
+retained (bounded: one line of current state).

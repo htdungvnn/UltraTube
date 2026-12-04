@@ -276,7 +276,7 @@ mod tests {
         assert_eq!(parse_iso8601_duration("PT0S"), Some(0));
         assert_eq!(parse_iso8601_duration("PT4M13S"), Some(253));
         assert_eq!(parse_iso8601_duration("PT1H"), Some(3_600));
-        assert_eq!(parse_iso8601_duration("PT1H2M3S"), Some(3_753));
+        assert_eq!(parse_iso8601_duration("PT1H2M3S"), Some(3_723));
         assert_eq!(parse_iso8601_duration("P1DT12H"), Some(129_600));
         assert_eq!(parse_iso8601_duration("PT"), None);
         assert_eq!(parse_iso8601_duration("garbage"), None);
