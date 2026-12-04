@@ -5,12 +5,19 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  quality:
-    name: fmt / clippy / test / build (ubuntu)
+  linux:
+    name: Linux / fmt, clippy, test (native playback)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -18,74 +25,37 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Install fontconfig (Slint requires it on Linux)
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev pkg-config
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig1-dev libmpv-dev pkg-config
       - name: Format
         run: cargo fmt --all -- --check
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Test
-        run: cargo test --workspace
-      - name: Build (release)
-        run: cargo build --release
-      - name: Upload binary
-        uses: actions/upload-artifact@v4
-        with:
-          name: ultratube-linux-dev
-          path: target/release/ultratube
-          if-no-files-found: error
-
-  audit:
-    name: cargo audit
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
-      - name: Audit dependencies
-        run: cargo audit
-
-  native-playback-linux:
-    name: clippy / test with libmpv (all features, ubuntu)
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - name: Install libmpv
-        run: sudo apt-get update && sudo apt-get install -y libmpv-dev pkg-config
       - name: Clippy (all features)
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - name: Test (all features)
-        run: cargo test --workspace --all-features
+        run: cargo test --workspace --all-features --locked
 
   macos:
-    name: test / build (macos, Apple Silicon)
+    name: macOS ARM64 / check, test
     runs-on: macos-15
-    # GitHub can refuse hosted macOS ARM allocation (billing/policy/capacity);
-    # keep PRs green and treat macOS as best-effort coverage.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Check
+        run: cargo check --workspace --locked
       - name: Test
-        run: cargo test --workspace
-      - name: Build (release)
-        run: cargo build --release
+        run: cargo test --workspace --locked
 
   windows:
-    name: test / build (windows, x64)
+    name: Windows x64 / check, test
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Check
+        run: cargo check --workspace --locked
       - name: Test
-        run: cargo test --workspace
-      - name: Build (release)
-        run: cargo build --release
+        run: cargo test --workspace --locked

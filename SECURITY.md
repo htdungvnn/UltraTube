@@ -13,7 +13,7 @@ issues for security reports.
 
 ## Security model
 
-UltraTalk-free of WebViews by design. Network contact is limited to:
+UltraTube is free of WebViews by design. Network contact is limited to:
 
 - `googleapis.com` — YouTube Data API v3, authenticated with a user-supplied
   key stored in the local SQLite database or provided via environment.
@@ -44,11 +44,14 @@ Hardening rules enforced in code:
 ## Local data
 
 Everything the app persists is local SQLite in the user's data directory plus
-the bounded thumbnail cache: watch history (with position and completion
-rate), favorites, search history, recommendation feedback, topic/channel
-preference weights, and settings. No resolved stream URLs, cookies, or auth
-tokens are ever persisted. "Clear all local data" in Settings removes all of
-it. There is no telemetry.
+the bounded thumbnail cache. Today that is settings (API key, region) and
+cached thumbnails; the personalization spec adds watch history (with position
+and completion rate), favorites, search history, recommendation feedback, and
+topic/channel preference weights — none of which is persisted yet. No resolved
+stream URLs, cookies, or auth tokens are ever persisted. A "Clear all local
+data" control ships with the planned Settings page; until then all persisted
+data lives in the two locations above and can be removed by deleting the app
+data directory. There is no telemetry.
 
 ## Out of scope
 

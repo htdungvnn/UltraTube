@@ -2,7 +2,7 @@
 
 Benchmark methodology and results for the performance budgets in
 `docs/implement_v1.0.md` section 7 and the competitive benchmark system in
-`docs/competitive_design_v1.0.md` section 10.
+`docs/competitive_design_v1.0.md` section 9.
 
 - `methodology.md` — controlled scenarios (S1–S10), competitors, metrics, and
   output format.

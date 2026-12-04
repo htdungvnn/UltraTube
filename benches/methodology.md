@@ -1,7 +1,7 @@
 # Benchmark Methodology
 
 This document defines how UltraTube performance numbers are measured. Per the
-competitive design spec (`docs/competitive_design_v1.0.md` section 10), only
+competitive design spec (`docs/competitive_design_v1.0.md` section 9), only
 actual, reproducible results may be published; nothing in this repository
 contains fabricated measurements.
 

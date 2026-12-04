@@ -1,3 +1,6 @@
+> **ARCHIVED (2026-12):** one-off review prompt, not living documentation. Its findings
+> were absorbed into `docs/` and `CONTRIBUTING.md`. Kept verbatim for reference.
+
 # UltraTube: Minimal Features, Build Optimization & GitHub Actions Review
 
 ## Mission

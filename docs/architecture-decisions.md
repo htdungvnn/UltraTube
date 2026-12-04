@@ -1,7 +1,21 @@
 # Architecture Decision Records
 
 Status: living document. Each entry records the decision, the reason, and the
-consequences observed so far.
+consequences observed so far. **Implementation status** is stated per entry:
+*implemented* · *partial* · *planned* (decision accepted, not in code yet).
+
+| ADR | Decision | Status |
+|---|---|---|
+| 001 | Zero-WebView playback architecture | implemented |
+| 002 | libmpv as the only playback engine | implemented (feature `native-playback`; surface/hwdec verified on target only) |
+| 003 | Resolver interface + optional isolated yt-dlp adapter | implemented (Settings toggle planned) |
+| 004 | Bounded resources everywhere | implemented |
+| 005 | Slint UI with thread-local model slots | implemented (home/search models; history/favorites planned) |
+| 006 | Crate layout | implemented |
+| 007 | Performance modes as static budgets | planned |
+| 008 | Diagnostics opt-in, event-driven, honestly labeled | partial (decode label; RSS sampler pending) |
+| 009 | Local rule-based recommendation engine | planned |
+| 010 | Optional SponsorBlock integration | planned |
 
 ## ADR-001: Zero-WebView playback architecture
 
@@ -9,9 +23,9 @@ consequences observed so far.
 no WebView2, no browser engine, no iframe, no Electron, no Node.js runtime.
 All playback goes through libmpv rendering into a native surface.
 
-**Why.** WebViews dominate memory and startup cost. The README-era design
-(official YouTube IFrame embed in a WebView) was superseded by
-`docs/implement_v1.0.md`, which forbids WebView outright.
+**Why.** WebViews dominate memory and startup cost. The original design
+(official YouTube IFrame embed in a WebView — `docs/archive/original-design-spec.md`)
+was superseded by `docs/implement_v1.0.md`, which forbids WebView outright.
 
 **Consequences.** YouTube playback can no longer use the official embedded
 player. Metadata/discovery still comes from YouTube Data API v3; playable
@@ -60,8 +74,9 @@ when yt-dlp is absent, disabled, or fails, the user gets a typed error and
 local/authorized playback keeps working.
 
 **Consequences.** yt-dlp is a non-official resolver that may break or conflict
-with YouTube's Terms of Service; this is disclosed in the UI (Settings toggle)
-and in `docs/compliance.md`. Resolved URLs live in memory only, are never
+with YouTube's Terms of Service; this is disclosed in `docs/compliance.md`, and
+an opt-out Settings toggle is planned (today the resolver runs whenever a
+public YouTube video is played). Resolved URLs live in memory only, are never
 logged, and are never persisted to history. DRM-protected content fails with
 an explicit message; DRM is never bypassed.
 
@@ -80,8 +95,9 @@ memory leaks.
 
 ## ADR-005: Slint UI with thread-local model slots
 
-**Decision.** The Slint UI owns four list models (home/explore, search,
-history, favorites) stored in `Rc<VecModel>` behind thread-locals. Background
+**Decision.** Each Slint list model (today: home/explore and search;
+history and favorites follow with their spec'd features) is an `Rc<VecModel>`
+behind a thread-local slot. Background
 tasks return `Send` data through `invoke_from_event_loop` and mutate the
 models on the UI thread. Per-row thumbnail updates use `set_row_data` so
 updates do not reset list scroll positions.
@@ -105,6 +121,9 @@ seams that matter for testing.
 
 ## ADR-007: Performance modes as static budgets (no adaptive engine yet)
 
+**Status.** Planned — decision accepted, not implemented yet; `Config` today
+ships only the Balanced-equivalent defaults (4-way prefetch, 256 MB cache).
+
 **Decision.** The user-facing performance mode selector (Performance /
 Balanced / Ultra Eco) maps to static resource budgets — thumbnail prefetch
 concurrency (8/4/2) and the bounded thumbnail cache cap (512/256/96 MB) —
@@ -112,19 +131,23 @@ applied live to the disk cache and read per request by the thumbnail loader.
 In Ultra Eco, thumbnail downloads are skipped entirely while the player page
 is visible.
 
-**Why.** `docs/competitive_design_v1.0.md` section 7 explicitly forbids
+**Why.** `docs/competitive_design_v1.0.md` section 6 explicitly forbids
 building complex adaptive behavior before reliable performance baselines
 exist. Static budgets deliver the user-visible resource control without a
 monitoring/policy loop that would itself consume resources and add risk.
 The mode choice is persisted in SQLite and applied on startup.
 
 **Consequences.** No CPU/GPU/battery monitoring is performed, and no battery
-claims are made (competitive design section 8 requires power measurements
+claims are made (competitive design section 7 requires power measurements
 first). The Adaptive Performance Engine (resource monitor, policy controller,
 optimization controller) is deferred to Phase 6 and only after benchmark
 sessions demonstrate benefits.
 
 ## ADR-008: Diagnostics are opt-in, event-driven, and honestly labeled
+
+**Status.** Partial — the decode-path label (hardware/software, from mpv
+property events) is implemented and shown on the player page; the RSS sampler,
+Settings-page diagnostics, and per-platform RSS adapters are pending.
 
 **Decision.** Playback diagnostics (codec, resolution, fps, dropped frames)
 come from libmpv property-change events observed on the existing event thread
@@ -144,9 +167,13 @@ retained (bounded: one line of current state).
 
 ## ADR-009: Local rule-based recommendation engine
 
+**Status.** Planned — decision accepted, not implemented yet (no
+`recommend.rs`, no v2 SQLite migrations); the design below is binding for the
+implementation.
+
 **Decision.** Personalized Explore is computed entirely on-device with a
 rule-based ranker (`crates/core/src/recommend.rs`) implementing the scoring
-formula from `docs/personalization_v1.0.md` section 7
+formula from `docs/personalization_v1.0.md` section 5
 (0.30 topic + 0.20 channel + 0.15 watch-history similarity + 0.15 freshness +
 0.10 discovery + 0.10 explicit feedback; weights are initial configuration,
 not validated optima). Candidates are the popular-videos page the app already
@@ -169,9 +196,11 @@ v2 migration, bounded to 200 entries per table, resettable from Settings.
 Behavioral signals (watch feedback, channel/topic weight bumps on open) are
 small incremental upserts — never a profile rebuild. When personalization is
 disabled or the profile has no signal, Explore falls back to raw trending
-order (cold start behavior per spec section 6).
+order (cold start behavior per spec section 4).
 
 ## ADR-010: Optional SponsorBlock integration
+
+**Status.** Planned — decision accepted, not implemented yet.
 
 **Decision.** SponsorBlock support is optional and off-path by default:
 segments are fetched once per YouTube playback start (never polled), held in
@@ -181,7 +210,7 @@ skip button when a segment is active or within 5 s) / Automatic (seeks past
 active segments). Playback never blocks or fails because SponsorBlock is
 unavailable; failures simply leave no segments.
 
-**Why.** `docs/personalization_v1.0.md` section 4 requires optional
+**Why.** `docs/personalization_v1.0.md` section 3 requires optional
 integration, manual default, event-driven consumption without polling, and
 caching "within permitted limits" — one in-flight request per playback start
 is the minimal footprint.

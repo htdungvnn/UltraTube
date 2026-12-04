@@ -2,98 +2,247 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate tag and package version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "Invalid tag: $tag"; exit 1; }
+          version="${tag#v}"
+          # Resolve the application package from Cargo metadata (supports workspaces).
+          cargo_version=$(cargo metadata --no-deps --format-version 1 | python3 -c '
+          import json,sys
+          data=json.load(sys.stdin)
+          matches=[p for p in data["packages"] if p["name"] == "ultratube"]
+          if len(matches)!=1: sys.exit("Expected exactly one Cargo package named ultratube")
+          print(matches[0]["version"])
+          ')
+          [[ "$version" == "$cargo_version" ]] || { echo "Tag $version != Cargo $cargo_version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
   macos:
-    name: macOS bundle + DMG (native playback)
-    runs-on: macos-14
+    name: macOS ARM64 DMG
+    needs: validate
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Install libmpv
-        run: brew install mpv pkg-config
-      - name: Build
-        run: cargo build --release --features native-playback
+      - name: Install dependencies
+        run: brew install mpv pkg-config dylibbundler
+      - name: Build with playback
         env:
-          PKG_CONFIG_PATH: /opt/homebrew/lib/pkgconfig:/usr/local/lib/pkgconfig
-      - name: Bundle app
+          PKG_CONFIG_PATH: /opt/homebrew/lib/pkgconfig:/opt/homebrew/opt/mpv/lib/pkgconfig
+        run: cargo build --release --locked -p ultratube --features native-playback
+      - name: Package DMG
+        shell: bash
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
-          APP=UltraTube.app
-          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          set -euo pipefail
+          app="UltraTube.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
+          cp target/release/ultratube "$app/Contents/MacOS/ultratube"
+          cat > "$app/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
             <key>CFBundleName</key><string>UltraTube</string>
-            <key>CFBundleIdentifier</key><string>io.github.ultratube.UltraTube</string>
+            <key>CFBundleIdentifier</key><string>io.github.htdungvnn.ultratube</string>
             <key>CFBundleExecutable</key><string>ultratube</string>
             <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>0.1.0</string>
+            <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+            <key>CFBundleVersion</key><string>${GITHUB_RUN_NUMBER}</string>
             <key>NSHighResolutionCapable</key><true/>
           </dict></plist>
-          PLIST
-          cp target/release/ultratube "$APP/Contents/MacOS/ultratube"
-          hdiutil create -volname UltraTube -srcfolder "$APP" -ov -format UDZO UltraTube-macos.dmg
-        # Signing and notarization require repository secrets (APPLE_CERTIFICATE_P12,
-        # APPLE_NOTARY_KEY...). Wire them here when available; unsigned artifacts are
-        # still published for testing.
-      - name: Checksums
-        run: shasum -a 256 UltraTube-macos.dmg > UltraTube-macos.dmg.sha256
+          EOF
+          # Bundle dependencies of the executable and libmpv. Work on a COPY,
+          # never mutate a Homebrew-installed dylib.
+          mpv_src="$(brew --prefix mpv)/lib/libmpv.dylib"
+          test -f "$mpv_src"
+          mkdir -p staging
+          cp -L "$mpv_src" staging/libmpv.dylib
+          dylibbundler -cd -of -b \
+            -x "$app/Contents/MacOS/ultratube" \
+            -x staging/libmpv.dylib \
+            -d "$app/Contents/Frameworks" \
+            -p '@executable_path/../Frameworks/'
+          cp staging/libmpv.dylib "$app/Contents/Frameworks/libmpv.dylib"
+          # For runtime dlopen, the application must search Contents/Frameworks.
+          # Validate this in the actual repository before public distribution.
+          file "$app/Contents/MacOS/ultratube" | grep -q arm64
+          plutil -lint "$app/Contents/Info.plist"
+          test -s "$app/Contents/Frameworks/libmpv.dylib"
+          # Reject absolute Homebrew paths in shipped binaries.
+          while IFS= read -r -d '' binary; do
+            if otool -L "$binary" | grep -E '/opt/homebrew/|/usr/local/'; then
+              echo "Unbundled dependency in $binary"; exit 1
+            fi
+          done < <(find "$app/Contents/MacOS" "$app/Contents/Frameworks" -type f -print0)
+          # Development signing only; NOT notarized or Developer ID signed.
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          name="UltraTube-v${VERSION}-macos-arm64.dmg"
+          hdiutil create -volname UltraTube -srcfolder "$app" -ov -format UDZO "$name"
+          shasum -a 256 "$name" > "$name.sha256"
       - uses: actions/upload-artifact@v4
         with:
           name: macos
+          if-no-files-found: error
           path: |
-            UltraTube-macos.dmg
-            UltraTube-macos.dmg.sha256
+            UltraTube-v*-macos-arm64.dmg
+            UltraTube-v*-macos-arm64.dmg.sha256
 
   windows:
-    name: Windows executable + archive
+    name: Windows x64 ZIP
+    needs: validate
     runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-mpv
+            mingw-w64-ucrt-x86_64-7zip
+      - name: Build and package with native playback
+        shell: msys2 {0}
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          export PATH="/ucrt64/bin:$PATH"
+          export PKG_CONFIG_PATH=/ucrt64/lib/pkgconfig
+          export LIBRARY_PATH=/ucrt64/lib
+          cargo build --release --locked -p ultratube --features native-playback
+          exe=target/release/ultratube.exe
+          test -s "$exe"
+          mkdir -p dist/UltraTube
+          cp "$exe" dist/UltraTube/UltraTube.exe
+          # libmpv may be loaded with LoadLibrary rather than linked by Rust.
+          mpv=$(find /ucrt64/bin -maxdepth 1 -iname 'libmpv-*.dll' -print -quit)
+          test -n "$mpv" || { echo 'libmpv runtime DLL missing'; exit 1; }
+          cp "$mpv" dist/UltraTube/
+          # Copy transitive UCRT64 DLLs recursively; exclude Windows system DLLs.
+          for i in $(seq 1 30); do
+            before=$(find dist/UltraTube -iname '*.dll' | wc -l)
+            for binary in dist/UltraTube/*.exe dist/UltraTube/*.dll; do
+              while IFS= read -r dep; do
+                test -n "$dep" || continue
+                dest="dist/UltraTube/$(basename "$dep")"
+                test -f "$dest" || cp "$dep" "$dest"
+              done < <(ldd "$binary" | awk '{for(i=1;i<=NF;i++) if($i ~ /^\/ucrt64\/bin\//) print $i}')
+            done
+            after=$(find dist/UltraTube -iname '*.dll' | wc -l)
+            test "$before" -eq "$after" && break
+          done
+          for binary in dist/UltraTube/*.exe dist/UltraTube/*.dll; do
+            if ldd "$binary" | grep -qi 'not found'; then
+              ldd "$binary"; exit 1
+            fi
+          done
+          if test -f LICENSE; then cp LICENSE dist/UltraTube/; fi
+          name="UltraTube-v${VERSION}-windows-x64.zip"
+          7z a -tzip "$name" ./dist/UltraTube
+          sha256sum "$name" > "$name.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          if-no-files-found: error
+          path: |
+            UltraTube-v*-windows-x64.zip
+            UltraTube-v*-windows-x64.zip.sha256
+
+  linux:
+    name: Linux x64 ZIP
+    needs: validate
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      # Native playback on Windows requires libmpv development libraries, which
-      # are not provisioned on hosted runners. This artifact is built without
-      # the native-playback feature (UI + discovery work; playback reports the
-      # limitation honestly). Ship native Windows builds from a machine with
-      # libmpv provisioned until a runner provisioning step is validated.
-      - name: Build
-        run: cargo build --release
-      - name: Archive
-        shell: pwsh
+      - name: Install native playback dependencies
         run: |
-          New-Item -ItemType Directory -Path dist | Out-Null
-          Copy-Item target/release/ultratube.exe dist/UltraTube.exe
-          Compress-Archive -Path dist/UltraTube.exe -DestinationPath UltraTube-windows-x64.zip
-          $hash = (Get-FileHash UltraTube-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  UltraTube-windows-x64.zip" | Out-File -Encoding ascii UltraTube-windows-x64.zip.sha256
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig1-dev libmpv-dev pkg-config zip
+      - name: Build and package
+        shell: bash
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          cargo build --release --locked -p ultratube --features native-playback
+          test -s target/release/ultratube
+          mkdir -p dist/UltraTube
+          cp target/release/ultratube dist/UltraTube/ultratube
+          if test -f LICENSE; then cp LICENSE dist/UltraTube/; fi
+          # Portable ZIP includes the executable, not a complete Linux runtime.
+          # Verify required shared libraries on a clean target distro.
+          ldd dist/UltraTube/ultratube | tee linux-dependencies.txt
+          if grep -q 'not found' linux-dependencies.txt; then exit 1; fi
+          cp linux-dependencies.txt dist/UltraTube/
+          name="UltraTube-v${VERSION}-linux-x64.zip"
+          (cd dist && zip -qr "../$name" UltraTube)
+          sha256sum "$name" > "$name.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: windows
+          name: linux
+          if-no-files-found: error
           path: |
-            UltraTube-windows-x64.zip
-            UltraTube-windows-x64.zip.sha256
+            UltraTube-v*-linux-x64.zip
+            UltraTube-v*-linux-x64.zip.sha256
 
   release:
-    name: GitHub release
-    needs: [macos, windows]
+    name: Publish GitHub Release
+    needs: [validate, macos, windows, linux]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          merge-multiple: true
           path: artifacts
+          merge-multiple: true
+      - name: Verify assets
+        shell: bash
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd artifacts
+          for suffix in macos-arm64.dmg windows-x64.zip linux-x64.zip; do
+            name="UltraTube-v${VERSION}-${suffix}"
+            test -s "$name"
+            test -s "$name.sha256"
+            sha256sum -c "$name.sha256"
+          done
       - name: Publish
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true
           files: artifacts/*

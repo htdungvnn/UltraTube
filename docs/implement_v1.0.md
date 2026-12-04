@@ -1,7 +1,7 @@
 # UltraTube: Native Desktop Implementation Specification v1.0
 
 **Document path:** `docs/implement_v1.0.md`  
-**Status:** Implementation-ready design; platform integration and performance targets require validation.  
+**Status:** Implementation-ready design; platform integration and performance targets require validation. This is the **base spec**: it supersedes the archived WebView-era design (`docs/archive/original-design-spec.md`) and is extended by `docs/competitive_design_v1.0.md` and `docs/personalization_v1.0.md`.  
 **Platforms:** macOS (Apple Silicon, Intel), Windows 10/11 (x64; ARM64 conditional on dependency support).  
 **Product:** Open-source YouTube discovery and native media playback desktop client.
 
@@ -87,10 +87,13 @@ ultratube/
 ├── CONTRIBUTING.md
 ├── SECURITY.md
 ├── docs/
-│   ├── implement_v1.0.md
-│   ├── architecture-decisions.md
+│   ├── implement_v1.0.md          # this document (base spec)
+│   ├── competitive_design_v1.0.md # extension: performance & benchmarks
+│   ├── personalization_v1.0.md    # extension: accountless personalization
+│   ├── architecture-decisions.md  # ADRs with implementation status
 │   ├── compliance.md
-│   └── benchmarks.md
+│   ├── benchmarks.md
+│   └── archive/                   # superseded material (read-only)
 ├── crates/
 │   ├── app/             # main.rs, build.rs, app state / UI bindings
 │   ├── core/            # models, errors, configuration
@@ -98,11 +101,11 @@ ultratube/
 │   ├── resolver/        # source trait, local/URL, optional yt-dlp
 │   ├── playback/        # libmpv wrapper and player state
 │   ├── platform/        # macOS / Windows native surface adapters
-│   └── storage/         # SQLite history, favorites, settings
+│   └── storage/         # SQLite (settings today; history/favorites planned), bounded cache
 ├── ui/
 │   ├── app.slint
-│   ├── components/      # search bar, video card, controls
-│   └── pages/           # explore, search, player, history, favorites
+│   ├── components/      # video_card, player_controls
+│   └── pages/           # home (search + explore + first-run key), player
 ├── tests/
 ├── benches/
 └── .github/workflows/

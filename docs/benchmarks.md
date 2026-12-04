@@ -2,7 +2,7 @@
 
 Methodology and measured results for the performance budgets in
 `docs/implement_v1.0.md` section 7 and the competitive benchmark system in
-`docs/competitive_design_v1.0.md` section 10.
+`docs/competitive_design_v1.0.md` section 9.
 
 The full controlled methodology (scenarios S1–S10, competitors, metric list,
 output format) lives in `benches/methodology.md`; result files belong in

@@ -2,7 +2,8 @@
 
 UltraTube integrates with third-party platforms and codecs. This document
 states what the project does, what it will not do, and what remains
-unverified.
+unverified. Items marked *(planned)* are spec'd but not in code yet — see the
+status table in `README.md` and the ADR statuses.
 
 ## YouTube Data API v3 (discovery)
 
@@ -13,10 +14,11 @@ unverified.
   in the binary, never committed, and never logged; HTTP error text is
   scrubbed of request URLs so the key cannot leak through log messages.
 - Quota costs are tracked in-app (search.list = 100 units, videos.list /
-  channels.list / videoCategories.list = 1 unit) and shown in the UI.
+  channels.list / videoCategories.list = 1 unit) and enforced against a
+  configurable limit; a UI display of remaining quota is *(planned)*.
 - Caching/retention: only thumbnails (public CDN images) are cached on disk,
-  in a bounded cache the user can clear from Settings. Metadata is held in
-  memory only.
+  in a bounded cache; an in-app clear control is *(planned)* with the Settings
+  page. Metadata is held in memory only.
 
 ## YouTube playback (non-official, optional)
 
@@ -26,8 +28,8 @@ unverified.
   may be rate-limited or blocked, and its use may conflict with YouTube's
   Terms of Service in some jurisdictions. Open-source licensing does not make
   every use lawful.
-- The resolver is disabled by setting the toggle in Settings; it is probed
-  only when playback is requested, never at startup.
+- An opt-out toggle in Settings is *(planned)*; today the resolver is probed
+  only when playback of a public YouTube video is requested, never at startup.
 - The application never claims universal YouTube playback, never claims
   official playback, and never implies affiliation with YouTube.
 - **DRM-protected content is not supported and DRM is never bypassed.**
@@ -76,20 +78,24 @@ unverified.
 
 ## Personalization and local data (accountless experience)
 
+*(Planned — the personalization spec is not implemented yet; the rules below
+bind its implementation. Today the app persists only settings (API key,
+region) in SQLite plus the bounded thumbnail cache.)*
+
 - UltraTube requires no Google account and has no cloud backend. All
   personalization is computed on-device from local data (rule-based ranking,
   no ML, no LLM).
-- What is stored locally (SQLite, user-clearable): watch history with
+- What will be stored locally (SQLite, user-clearable): watch history with
   position and completion rate, favorites, search history, explicit
   recommendation feedback (not-interested / hidden-channel / favorite),
   incremental topic and channel weights, and app settings.
 - What is never stored or transmitted: resolved stream URLs, cookies,
   authentication tokens, any behavioral profile outside this device, any
   telemetry. There is no analytics service.
-- User controls (Settings): disable personalization, disable watch-history
-  recording, disable search-history recording, reset the recommendation
-  profile, clear watch history, clear favorites, clear the thumbnail cache,
-  and clear all local data in one action.
+- Planned user controls (Settings): disable personalization, disable
+  watch-history recording, disable search-history recording, reset the
+  recommendation profile, clear watch history, clear favorites, clear the
+  thumbnail cache, and clear all local data in one action.
 - Transparency: recommendations come only from local watch/favorite/feedback
   signals applied to the discovery results the app already fetched. External
   discovery and playback requests still reveal network information (IP
@@ -97,6 +103,8 @@ unverified.
   not claim complete anonymity.
 
 ## SponsorBlock
+
+*(Planned — not implemented yet; rules below bind the implementation.)*
 
 - Optional, disabled-path integration with the community API at
   `sponsor.ajay.app`: one segment lookup per YouTube playback start, no
