@@ -1,0 +1,15 @@
+[package]
+name = "ultratube-playback"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = []
+native-playback = []
+
+[dependencies]
+ultratube-core = { workspace = true }
+tracing = { workspace = true }
+serde = { workspace = true }

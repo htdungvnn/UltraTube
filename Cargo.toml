@@ -1,0 +1,51 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/app",
+    "crates/core",
+    "crates/youtube",
+    "crates/playback",
+    "crates/platform",
+    "crates/storage",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+
+[workspace.dependencies]
+ultratube-core = { path = "crates/core" }
+ultratube-youtube = { path = "crates/youtube" }
+ultratube-playback = { path = "crates/playback" }
+ultratube-platform = { path = "crates/platform" }
+ultratube-storage = { path = "crates/storage" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+reqwest = { version = "0.13", default-features = false, features = [
+    "json",
+    "rustls",
+    "http2",
+    "system-proxy",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.43", features = ["bundled"] }
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+dirs = "7"
+slint = { version = "1.19", default-features = false, features = [
+    "std",
+    "backend-default",
+    "renderer-femtovg",
+    "compat-1-2",
+] }
+slint-build = "1.19"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

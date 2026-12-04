@@ -1,0 +1,90 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  macos:
+    name: macOS bundle + DMG
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release
+      - name: Bundle app
+        run: |
+          APP=UltraTube.app
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>UltraTube</string>
+            <key>CFBundleIdentifier</key><string>io.github.ultratube.UltraTube</string>
+            <key>CFBundleExecutable</key><string>ultratube</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>0.1.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+          cp target/release/ultratube "$APP/Contents/MacOS/ultratube"
+          hdiutil create -volname UltraTube -srcfolder "$APP" -ov -format UDZO UltraTube-macos.dmg
+        # Signing and notarization require repository secrets (APPLE_CERTIFICATE_P12,
+        # APPLE_NOTARY_KEY...). Wire them here when available; unsigned artifacts are
+        # still published for testing.
+      - name: Checksums
+        run: shasum -a 256 UltraTube-macos.dmg > UltraTube-macos.dmg.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: |
+            UltraTube-macos.dmg
+            UltraTube-macos.dmg.sha256
+
+  windows:
+    name: Windows executable + archive
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release
+      - name: Archive
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Copy-Item target/release/ultratube.exe dist/UltraTube.exe
+          Compress-Archive -Path dist/UltraTube.exe -DestinationPath UltraTube-windows-x64.zip
+          $hash = (Get-FileHash UltraTube-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  UltraTube-windows-x64.zip" | Out-File -Encoding ascii UltraTube-windows-x64.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            UltraTube-windows-x64.zip
+            UltraTube-windows-x64.zip.sha256
+
+  release:
+    name: GitHub release
+    needs: [macos, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: artifacts
+      - name: Publish
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: artifacts/*

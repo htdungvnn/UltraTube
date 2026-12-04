@@ -1,0 +1,90 @@
+import { Button, LineEdit } from "std-widgets.slint";
+import { Theme } from "../common.slint";
+
+export component SettingsPage inherits Rectangle {
+    in-out property <string> api-key;
+    in-out property <string> region;
+    in property <string> quota-text;
+    in property <string> backend-text;
+    callback save-api-key(string);
+    callback save-region(string);
+    callback clear-cache();
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 14px;
+        alignment: start;
+
+        Text {
+            text: "Settings";
+            color: Theme.text;
+            font-size: 20px;
+            font-weight: 700;
+        }
+
+        Text {
+            text: "YouTube Data API key";
+            color: Theme.text-dim;
+            font-size: 12px;
+        }
+        LineEdit {
+            width: 420px;
+            text <=> root.api-key;
+            input-type: password;
+            placeholder-text: "Paste your API key";
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Button {
+                text: "Save API key";
+                clicked => { root.save-api-key(root.api-key); }
+            }
+            Text {
+                text: "Stored locally on this device only. It is never logged or embedded in the binary.";
+                color: Theme.text-dim;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: "Explore region code (ISO 3166-1 alpha-2)";
+            color: Theme.text-dim;
+            font-size: 12px;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            LineEdit {
+                width: 120px;
+                text <=> root.region;
+            }
+            Button {
+                text: "Save region";
+                clicked => { root.save-region(root.region); }
+            }
+        }
+
+        Text {
+            text: "Thumbnail cache";
+            color: Theme.text-dim;
+            font-size: 12px;
+        }
+        Button {
+            text: "Clear thumbnail cache";
+            clicked => { root.clear-cache(); }
+        }
+
+        Text {
+            text: root.quota-text;
+            color: Theme.text-dim;
+            font-size: 11px;
+        }
+        Text {
+            text: "Playback backend: " + root.backend-text;
+            color: Theme.text-dim;
+            font-size: 11px;
+        }
+    }
+}

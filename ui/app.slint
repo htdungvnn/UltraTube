@@ -1,0 +1,176 @@
+import { Page, Theme, VideoItem, PageState } from "common.slint";
+export { Page, VideoItem, PageState }
+import { SideBar } from "components/sidebar.slint";
+import { HomePage } from "pages/home.slint";
+import { SearchPage } from "pages/search.slint";
+import { PlayerPage } from "pages/player.slint";
+import { HistoryPage } from "pages/history.slint";
+import { FavoritesPage } from "pages/favorites.slint";
+import { SettingsPage } from "pages/settings.slint";
+
+export component AppWindow inherits Window {
+    title: "UltraTube";
+    preferred-width: 1200px;
+    preferred-height: 800px;
+    min-width: 840px;
+    min-height: 560px;
+    background: Theme.bg;
+
+    in-out property <Page> current-page: Page.home;
+    in property <bool> webview-available;
+    in property <string> quota-text;
+    in property <string> status-text;
+    in property <string> backend-text;
+    in property <string> region-code;
+
+    in property <[VideoItem]> home-videos;
+    in property <PageState> home-state;
+    in property <[string]> category-titles;
+    in-out property <int> category-index;
+    in property <bool> home-has-more;
+
+    in property <[VideoItem]> search-videos;
+    in property <PageState> search-state;
+    in property <bool> search-has-more;
+
+    in property <[VideoItem]> history-videos;
+    in property <PageState> history-state;
+
+    in property <[VideoItem]> favorites-videos;
+    in property <PageState> favorites-state;
+
+    in property <string> player-title;
+    in property <string> player-channel;
+    in property <image> player-thumbnail;
+    in property <string> player-embed-url;
+    in property <string> player-state-text;
+    in property <bool> player-playing;
+    in property <bool> player-favorite;
+    in property <float> player-position;
+    in property <float> player-duration;
+    in property <float> player-volume;
+    in property <string> player-position-text;
+    in property <string> player-duration-text;
+
+    in-out property <string> settings-api-key;
+    in-out property <string> settings-region;
+
+    callback navigate(Page);
+    callback refresh-home();
+    callback load-more-home();
+    callback category-changed(int);
+    callback search-changed(string);
+    callback submit-search(string);
+    callback load-more-search();
+    callback open-video(VideoItem);
+    callback toggle-favorite(VideoItem) -> bool;
+    callback remove-history(VideoItem);
+    callback clear-history();
+    callback clear-favorites();
+    callback play-pause();
+    callback seek(float);
+    callback volume-changed(float);
+    callback toggle-fullscreen();
+    callback player-back();
+    callback player-toggle-favorite();
+    callback save-api-key(string);
+    callback save-region(string);
+    callback clear-cache();
+
+    HorizontalLayout {
+        SideBar {
+            current-page: root.current-page;
+            quota-text: root.quota-text;
+            status-text: root.status-text;
+            navigate(page) => { root.navigate(page); }
+        }
+
+        Rectangle {
+            HomePage {
+                visible: root.current-page == Page.home;
+                videos: root.home-videos;
+                page-state: root.home-state;
+                category-titles: root.category-titles;
+                category-index <=> root.category-index;
+                has-more: root.home-has-more;
+                region-code: root.region-code;
+                load-more => { root.load-more-home(); }
+                open-video(video) => { root.open-video(video); }
+                toggle-favorite(video) => { root.toggle-favorite(video); }
+                category-changed(index) => { root.category-changed(index); }
+            }
+
+            SearchPage {
+                visible: root.current-page == Page.search;
+                videos: root.search-videos;
+                page-state: root.search-state;
+                has-more: root.search-has-more;
+                search-changed(text) => { root.search-changed(text); }
+                submit(text) => { root.submit-search(text); }
+                load-more => { root.load-more-search(); }
+                open-video(video) => { root.open-video(video); }
+                toggle-favorite(video) => { root.toggle-favorite(video); }
+            }
+
+            PlayerPage {
+                id: player-view;
+                visible: root.current-page == Page.player;
+                title: root.player-title;
+                channel: root.player-channel;
+                thumbnail: root.player-thumbnail;
+                webview-available: root.webview-available;
+                embed-url: root.player-embed-url;
+                state-text: root.player-state-text;
+                playing: root.player-playing;
+                favorite: root.player-favorite;
+                position: root.player-position;
+                duration: root.player-duration;
+                volume: root.player-volume;
+                position-text: root.player-position-text;
+                duration-text: root.player-duration-text;
+                play-pause => { root.play-pause(); }
+                seek(seconds) => { root.seek(seconds); }
+                volume-changed(value) => { root.volume-changed(value); }
+                toggle-fullscreen => { root.toggle-fullscreen(); }
+                back => { root.player-back(); }
+                toggle-favorite => { root.player-toggle-favorite(); }
+            }
+
+            HistoryPage {
+                visible: root.current-page == Page.history;
+                videos: root.history-videos;
+                page-state: root.history-state;
+                open-video(video) => { root.open-video(video); }
+                toggle-favorite(video) => { root.toggle-favorite(video); }
+                remove-video(video) => { root.remove-history(video); }
+                clear-all => { root.clear-history(); }
+            }
+
+            FavoritesPage {
+                visible: root.current-page == Page.favorites;
+                videos: root.favorites-videos;
+                page-state: root.favorites-state;
+                open-video(video) => { root.open-video(video); }
+                toggle-favorite(video) => { root.toggle-favorite(video); }
+                clear-all => { root.clear-favorites(); }
+            }
+
+            SettingsPage {
+                visible: root.current-page == Page.settings;
+                api-key <=> root.settings-api-key;
+                region <=> root.settings-region;
+                quota-text: root.quota-text;
+                backend-text: root.backend-text;
+                save-api-key(key) => { root.save-api-key(key); }
+                save-region(region) => { root.save-region(region); }
+                clear-cache => { root.clear-cache(); }
+            }
+        }
+    }
+
+    changed current-page => {
+        if (root.current-page == Page.player) {
+            player-view.focus-player();
+        }
+    }
+}

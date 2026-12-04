@@ -1,0 +1,71 @@
+import { Button, ListView, Text as StdText } from "std-widgets.slint";
+import { Theme, PageState, VideoItem } from "../common.slint";
+import { VideoCard } from "../components/video_card.slint";
+
+export component HistoryPage inherits Rectangle {
+    in property <[VideoItem]> videos;
+    in property <PageState> page-state;
+    callback open-video(VideoItem);
+    callback toggle-favorite(VideoItem);
+    callback remove-video(VideoItem);
+    callback clear-all();
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+
+        HorizontalLayout {
+            spacing: 12px;
+
+            Text {
+                text: "History";
+                color: Theme.text;
+                font-size: 20px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: "Clear all";
+                enabled: root.videos.length > 0;
+                clicked => { root.clear-all(); }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+
+            if root.page-state.loading: StdText {
+                text: "Loading…";
+                color: Theme.text-dim;
+                font-size: 14px;
+                anchors.center-in: parent;
+            }
+            if root.page-state.error != "": StdText {
+                text: root.page-state.error;
+                color: Theme.error;
+                font-size: 13px;
+                wrap: word-wrap;
+                width: parent.width - 48px;
+                anchors.center-in: parent;
+            }
+            if root.page-state.error == "" && !root.page-state.loading && root.videos.length == 0: StdText {
+                text: "Watched videos will appear here";
+                color: Theme.text-dim;
+                font-size: 14px;
+                anchors.center-in: parent;
+            }
+
+            ListView {
+                for video in root.videos: VideoCard {
+                    width: 100%;
+                    item: video;
+                    removable: true;
+                    clicked => { root.open-video(video); }
+                    toggle-favorite => { root.toggle-favorite(video); }
+                    remove => { root.remove-video(video); }
+                }
+            }
+        }
+    }
+}

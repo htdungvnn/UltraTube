@@ -1,0 +1,62 @@
+import { Button, Slider } from "std-widgets.slint";
+import { Theme } from "../common.slint";
+
+export component PlayerControls inherits Rectangle {
+    in property <bool> playing;
+    in property <float> position;
+    in property <float> duration;
+    in property <float> volume;
+    in property <string> position-text;
+    in property <string> duration-text;
+    callback play-pause();
+    callback seek(float);
+    callback volume-changed(float);
+    callback toggle-fullscreen();
+
+    height: 54px;
+    background: Theme.surface;
+
+    HorizontalLayout {
+        padding: 8px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+
+        Button {
+            text: root.playing ? "Pause" : "Play";
+            clicked => { root.play-pause(); }
+        }
+        Button {
+            text: "-10s";
+            clicked => { root.seek(root.position - 10.0 < 0.0 ? 0.0 : root.position - 10.0); }
+        }
+        Button {
+            text: "+10s";
+            clicked => { root.seek(root.position + 10.0); }
+        }
+        Slider {
+            horizontal-stretch: 2;
+            minimum: 0;
+            maximum: root.duration > 0.0 ? root.duration : 1.0;
+            value: root.position;
+            changed(value) => { root.seek(value); }
+        }
+        Text {
+            text: root.position-text + " / " + root.duration-text;
+            color: Theme.text-dim;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+        Slider {
+            width: 110px;
+            minimum: 0;
+            maximum: 1.0;
+            value: root.volume;
+            changed(value) => { root.volume-changed(value); }
+        }
+        Button {
+            text: "Fullscreen";
+            clicked => { root.toggle-fullscreen(); }
+        }
+    }
+}

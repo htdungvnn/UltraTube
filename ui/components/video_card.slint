@@ -1,0 +1,114 @@
+import { Theme, VideoItem } from "../common.slint";
+
+export component VideoCard inherits Rectangle {
+    in property <VideoItem> item;
+    in property <bool> removable;
+    callback clicked;
+    callback toggle-favorite;
+    callback remove;
+
+    height: 78px;
+    border-radius: 8px;
+    background: pointer.has-hover ? rgba(255, 255, 255, 0.04) : transparent;
+
+    pointer := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding: 6px;
+        spacing: 10px;
+
+        Rectangle {
+            width: 128px;
+            border-radius: 6px;
+            clip: true;
+            background: #000000;
+
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.item.thumbnail;
+                image-fit: cover;
+            }
+
+            Rectangle {
+                x: parent.width - self.width - 4px;
+                y: parent.height - self.height - 4px;
+                width: dur-text.preferred-width + 8px;
+                height: 16px;
+                border-radius: 3px;
+                background: rgba(0, 0, 0, 0.8);
+                visible: root.item.duration != "";
+
+                dur-text := Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.item.duration;
+                    color: #ffffff;
+                    font-size: 10px;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: start;
+            spacing: 3px;
+
+            Text {
+                text: root.item.title;
+                color: Theme.text;
+                font-size: 13px;
+                font-weight: 600;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 34px;
+            }
+            Text {
+                text: root.item.channel;
+                color: Theme.text-dim;
+                font-size: 12px;
+            }
+            Text {
+                text: root.item.published;
+                color: Theme.text-dim;
+                font-size: 11px;
+            }
+        }
+
+        Rectangle {
+            width: 30px;
+
+            fav-area := TouchArea {
+                clicked => { root.toggle-favorite(); }
+            }
+
+            Text {
+                text: root.item.favorite ? "★" : "☆";
+                color: root.item.favorite ? #ffd75e : Theme.text-dim;
+                font-size: 17px;
+                anchors.center-in: parent;
+            }
+        }
+
+        Rectangle {
+            width: root.removable ? 30px : 0px;
+            visible: root.removable;
+
+            remove-area := TouchArea {
+                clicked => { root.remove(); }
+            }
+
+            Text {
+                text: "✕";
+                color: Theme.text-dim;
+                font-size: 15px;
+                anchors.center-in: parent;
+            }
+        }
+    }
+
+    animate background { duration: 80ms; }
+}

@@ -1,0 +1,177 @@
+import { Theme, VideoItem } from "../common.slint";
+import { PlayerControls } from "../components/player_controls.slint";
+
+export component PlayerPage inherits Rectangle {
+    in property <string> title;
+    in property <string> channel;
+    in property <image> thumbnail;
+    in property <bool> webview-available;
+    in property <string> embed-url;
+    in property <string> state-text;
+    in property <bool> playing;
+    in property <bool> favorite;
+    in property <float> position;
+    in property <float> duration;
+    in property <float> volume;
+    in property <string> position-text;
+    in property <string> duration-text;
+    callback play-pause();
+    callback seek(float);
+    callback volume-changed(float);
+    callback toggle-fullscreen();
+    callback back();
+    callback toggle-favorite();
+
+    public function focus-player() {
+        keys.focus();
+    }
+
+    background: #000000;
+
+    keys := FocusScope {
+        width: 100%;
+        height: 100%;
+        init => { self.focus(); }
+
+        key-event(e) => {
+            if (e.text == Key.Space) {
+                root.play-pause();
+                accept
+            } else if (e.text == Key.ArrowRight) {
+                root.seek(root.position + 10.0);
+                accept
+            } else if (e.text == Key.ArrowLeft) {
+                root.seek(root.position - 10.0 < 0.0 ? 0.0 : root.position - 10.0);
+                accept
+            } else if (e.text == Key.Escape) {
+                root.back();
+                accept
+            } else {
+                reject
+            }
+        }
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 8px;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 10px;
+
+            Rectangle {
+                width: 28px;
+                back-area := TouchArea {
+                    clicked => { root.back(); }
+                }
+                Text {
+                    text: "←";
+                    color: Theme.text;
+                    font-size: 16px;
+                    anchors.center-in: parent;
+                }
+            }
+
+            VerticalLayout {
+                spacing: 1px;
+                alignment: center;
+
+                Text {
+                    text: root.title == "" ? "UltraTube player" : root.title;
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.channel + (root.state-text == "" ? "" : "  ·  " + root.state-text);
+                    color: Theme.text-dim;
+                    font-size: 11px;
+                    overflow: elide;
+                }
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            Rectangle {
+                width: 30px;
+                fav-area := TouchArea {
+                    clicked => { root.toggle-favorite(); }
+                }
+                Text {
+                    text: root.favorite ? "★" : "☆";
+                    color: root.favorite ? #ffd75e : Theme.text-dim;
+                    font-size: 18px;
+                    anchors.center-in: parent;
+                }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+
+            if !root.webview-available: VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+
+                Rectangle {
+                    width: 480px;
+                    height: 270px;
+                    anchors.horizontal-center-in: parent;
+                    clip: true;
+                    border-radius: 8px;
+                    background: #000000;
+
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.thumbnail;
+                        image-fit: cover;
+                    }
+                }
+                Text {
+                    text: "Official YouTube embedded player";
+                    color: #ffffff;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: root.embed-url;
+                    color: Theme.text-dim;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                    width: 560px;
+                }
+                Text {
+                    text: "Native WebView playback ships with the macOS (WKWebView) and Windows (WebView2) builds.";
+                    color: Theme.text-dim;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                    width: 560px;
+                }
+            }
+
+            if root.webview-available: Text {
+                text: "Native player surface";
+                color: #666666;
+                font-size: 13px;
+                anchors.center-in: parent;
+            }
+        }
+
+        PlayerControls {
+            playing: root.playing;
+            position: root.position;
+            duration: root.duration;
+            volume: root.volume;
+            position-text: root.position-text;
+            duration-text: root.duration-text;
+            play-pause => { root.play-pause(); }
+            seek(seconds) => { root.seek(seconds); }
+            volume-changed(value) => { root.volume-changed(value); }
+            toggle-fullscreen => { root.toggle-fullscreen(); }
+        }
+    }
+}

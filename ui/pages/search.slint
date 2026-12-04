@@ -1,0 +1,65 @@
+import { Button, ListView, Text as StdText } from "std-widgets.slint";
+import { Theme, PageState, VideoItem } from "../common.slint";
+import { VideoCard } from "../components/video_card.slint";
+import { SearchBar } from "../components/search_bar.slint";
+
+export component SearchPage inherits Rectangle {
+    in property <[VideoItem]> videos;
+    in property <PageState> page-state;
+    in property <bool> has-more;
+    callback search-changed(string);
+    callback submit(string);
+    callback load-more();
+    callback open-video(VideoItem);
+    callback toggle-favorite(VideoItem);
+
+    VerticalLayout {
+        SearchBar {
+            search-changed(text) => { root.search-changed(text); }
+            accepted(text) => { root.submit(text); }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+
+            if root.page-state.loading: StdText {
+                text: "Searching…";
+                color: Theme.text-dim;
+                font-size: 14px;
+                anchors.center-in: parent;
+            }
+            if root.page-state.error != "": StdText {
+                text: root.page-state.error;
+                color: Theme.error;
+                font-size: 13px;
+                wrap: word-wrap;
+                width: parent.width - 48px;
+                anchors.center-in: parent;
+            }
+            if root.page-state.error == "" && !root.page-state.loading && root.videos.length == 0: StdText {
+                text: "Type to search YouTube";
+                color: Theme.text-dim;
+                font-size: 14px;
+                anchors.center-in: parent;
+            }
+
+            ListView {
+                for video in root.videos: VideoCard {
+                    width: 100%;
+                    item: video;
+                    clicked => { root.open-video(video); }
+                    toggle-favorite => { root.toggle-favorite(video); }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            Button {
+                text: "Load more";
+                visible: root.has-more && !root.page-state.loading;
+                clicked => { root.load-more(); }
+            }
+        }
+    }
+}

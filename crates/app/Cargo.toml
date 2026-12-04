@@ -1,0 +1,27 @@
+[package]
+name = "ultratube"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Ultra-lightweight YouTube desktop client built with Rust and Slint"
+
+[[bin]]
+name = "ultratube"
+path = "src/main.rs"
+
+[dependencies]
+ultratube-core = { workspace = true }
+ultratube-youtube = { workspace = true }
+ultratube-playback = { workspace = true }
+ultratube-platform = { workspace = true }
+ultratube-storage = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+slint = { workspace = true }
+
+[build-dependencies]
+slint-build = { workspace = true }

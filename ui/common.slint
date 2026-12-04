@@ -1,0 +1,28 @@
+export enum Page { home, search, player, history, favorites, settings }
+
+export struct VideoItem {
+    video-id: string,
+    title: string,
+    channel: string,
+    duration: string,
+    duration-secs: int,
+    published: string,
+    thumbnail-url: string,
+    thumbnail: image,
+    favorite: bool,
+}
+
+export struct PageState {
+    loading: bool,
+    error: string,
+}
+
+export global Theme {
+    property <color> bg: #0f1115;
+    property <color> surface: #12151b;
+    property <color> card: #171b23;
+    property <color> text: #e8eaf0;
+    property <color> text-dim: #9aa0ae;
+    property <color> accent: #6482ff;
+    property <color> error: #ff6b6b;
+}
