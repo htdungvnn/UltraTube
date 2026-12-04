@@ -104,7 +104,7 @@ jobs:
           name="UltraTube-v${VERSION}-macos-arm64.dmg"
           hdiutil create -volname UltraTube -srcfolder "$app" -ov -format UDZO "$name"
           shasum -a 256 "$name" > "$name.sha256"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos
           if-no-files-found: error
@@ -168,7 +168,7 @@ jobs:
           name="UltraTube-v${VERSION}-windows-x64.zip"
           7z a -tzip "$name" ./dist/UltraTube
           sha256sum "$name" > "$name.sha256"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           if-no-files-found: error
@@ -207,7 +207,7 @@ jobs:
           name="UltraTube-v${VERSION}-linux-x64.zip"
           (cd dist && zip -qr "../$name" UltraTube)
           sha256sum "$name" > "$name.sha256"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           if-no-files-found: error
